@@ -75398,7 +75398,8 @@ struct Window {
   void away() {
     if (ready && game.mode == Game::REPLAY) game.endReplay();
     held.none(game.in);
-    front.press = false;
+    front.press = front.click = front.moved = false;
+    front.wheel = 0;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
       game.mode = Game::PAUSE;
@@ -75617,7 +75618,8 @@ struct Window {
   bool quit = false, ready = false, fresh = true, grabbed = false, busy = false, menus = true;
   bool isFocused = false, mapped = false, f11Held = false;
   unsigned long warpSerial = 0;
-  int physical[256] = {};
+  bool resetWarp = false;
+  int physical[256] = {}, xkbBase = -1;
   int pw = 1280, ph = 720, lastMx = 0, lastMy = 0, warpX = 0, warpY = 0;
   float scale = 1;
   double touched = 0;
@@ -75631,10 +75633,13 @@ struct Window {
     for (int i = 0; i < 26; i++) ink.label[i] = (char)('A' + i);
     std::fill_n(physical, 256, -1);
     XkbDescPtr kb = XkbGetKeyboard(dpy, XkbAllComponentsMask, XkbUseCoreKbd);
+    XkbStateRec state{};
+    int group = kb && XkbGetState(dpy, XkbUseCoreKbd, &state) == Success ? state.group : 0;
     int first, last;
     XDisplayKeycodes(dpy, &first, &last);
     for (int k = first; k <= last && k < 256; ++k) {
-      KeySym sym = XkbKeycodeToKeysym(dpy, (KeyCode)k, 0, 0);
+      KeySym sym = XkbKeycodeToKeysym(dpy, (KeyCode)k, group, 0);
+      if (group && sym == NoSymbol) sym = XkbKeycodeToKeysym(dpy, (KeyCode)k, 0, 0);
       if (kb && kb->names && kb->names->keys && k >= kb->min_key_code && k <= kb->max_key_code) {
         const char *n = kb->names->keys[k].name;
         int r = 'E' - n[1], i = (n[2] - '0') * 10 + n[3] - '1';
@@ -75665,7 +75670,8 @@ struct Window {
     }
     if (kb) XkbFreeKeyboard(kb, XkbAllComponentsMask, True);
   }
-  void centre() {
+  void centre(bool reset = false) {
+    resetWarp = reset;
     warpX = pw / 2;
     warpY = ph / 2;
     // The next real event may overtake or replace the synthetic motion at the centre.
@@ -75683,7 +75689,7 @@ struct Window {
       grabbed = true;
       lastMx = pw / 2;
       lastMy = ph / 2;
-      centre();
+      centre(true);
     } else {
       grabbed = false;
       warpSerial = 0;
@@ -75707,7 +75713,8 @@ struct Window {
     f11Held = false;
     if (ready && game.mode == Game::REPLAY) game.endReplay();
     held.none(game.in);
-    front.press = false;
+    front.press = front.click = front.moved = false;
+    front.wheel = 0;
     grab(false);
     if (ready && game.mode == Game::PLAY) {
       game.mode = Game::PAUSE;
@@ -75837,6 +75844,10 @@ struct Window {
     } else if (supports("GLX_MESA_swap_control")) {
       if (auto set = (glXSwapIntervalMESAProc)glXGetProcAddressARB((const GLubyte *)"glXSwapIntervalMESA")) set(1);
     }
+    int opcode = 0, error = 0, major = XkbMajorVersion, minor = XkbMinorVersion;
+    if (XkbQueryExtension(dpy, &opcode, &xkbBase, &error, &major, &minor))
+      XkbSelectEventDetails(dpy, XkbUseCoreKbd, XkbStateNotify, XkbGroupStateMask, XkbGroupStateMask);
+    else xkbBase = -1;
     keyboard();
   }
   void pump() {
@@ -75856,6 +75867,12 @@ struct Window {
         }
         continue;
       }
+      if (ev.type == xkbBase) {
+        XkbEvent kb{};
+        memcpy(&kb, &ev, sizeof ev);
+        if (kb.any.xkb_type == XkbStateNotify) keyboard();
+        continue;
+      }
       if (ev.type == MappingNotify) {
         XRefreshKeyboardMapping(&ev.xmapping);
         if (ev.xmapping.request != MappingPointer) {
@@ -75868,7 +75885,7 @@ struct Window {
         if (ev.xconfigure.width != pw || ev.xconfigure.height != ph) {
           pw = std::max(1, ev.xconfigure.width);
           ph = std::max(1, ev.xconfigure.height);
-          if (grabbed) centre();
+          if (grabbed) centre(true);
           fresh = true;
         }
         continue;
@@ -75904,8 +75921,8 @@ struct Window {
       }
       if (ev.type == MotionNotify) {
         if (grabbed) {
-          if (warpSerial && ev.xmotion.serial < warpSerial) continue;
-          if (warpSerial) {
+          if (resetWarp && warpSerial && ev.xmotion.serial < warpSerial) continue;
+          if (warpSerial && ev.xmotion.serial >= warpSerial) {
             lastMx = warpX;
             lastMy = warpY;
             warpSerial = 0;
@@ -76001,6 +76018,7 @@ struct Window {
     game.in = Input();
     held.none(game.in);
     ready = true;
+    ears.away = !isFocused || !mapped;
     picture();
     snd.start();
     while (!quit && !front.quit) {
