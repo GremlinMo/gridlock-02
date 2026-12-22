@@ -1520,7 +1520,7 @@ float ns(vec2 p){return texture(uNoise,p).r;}
 
 float shadowTap(vec3 t,float c,mat2 R){
   const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12));
-  float r=0.; const float px=1./2048.; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+R*K[i]*px,c,t.z)); return r/8.;
+  float r=0.; float px=1./float(textureSize(uShadow,0).x); for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+R*K[i]*px,c,t.z)); return r/8.;
 }
 float shadowAt(vec3 p,vec3 n){                     // four cascades, each fading into the next near its edge
   float an=h21(gl_FragCoord.xy)*6.283,r=1.,k=1.; mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));
@@ -2637,10 +2637,28 @@ static GLuint makeTex(int w, int h, GLenum ifmt, GLenum fmt, GLenum type, const 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
   return t;
 }
+// Anisotropy is optional on a 4.1 core context. A driver may also expose
+// the extension but support fewer taps than the signs and lettering request.
+static void anisotropy(GLenum target, float wanted) {
+  static const float maximum = [] {
+    GLint n = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+    for (int i = 0; i < n; ++i) {
+      const char *name = (const char *)glGetStringi(GL_EXTENSIONS, i);
+      if (name && (!strcmp(name, "GL_EXT_texture_filter_anisotropic") || !strcmp(name, "GL_ARB_texture_filter_anisotropic"))) {
+        GLfloat m = 1;
+        glGetFloatv(0x84ff, &m);  // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+        return m;
+      }
+    }
+    return 1.f;
+  }();
+  if (maximum > 1) glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(maximum, wanted));
+}
 static void mips() {
   glGenerateMipmap(GL_TEXTURE_2D);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-  glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  anisotropy(GL_TEXTURE_2D, 8);
 }
 
 struct View {
@@ -2866,7 +2884,8 @@ struct FrameU {
 };  // the shaders' Frame block, std140
 
 struct Renderer {
-  static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
+  int SM = 2048;
+  static const int CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
   Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, linz, ssr, ssrMix, air, copy, meter, ao, blur, down, up, post, ui;
   GpuMesh dyn;
@@ -3188,7 +3207,7 @@ struct Renderer {
     for (int l = 0, n = N; n; l++, n /= 2) glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, n, n, K, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    anisotropy(GL_TEXTURE_2D_ARRAY, 4);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     for (int k = 0; k < K; k++) {
       Rng r(77 + k);
@@ -3733,7 +3752,7 @@ struct Renderer {
     int ver = -1, age = 0;
   };
   Casc cs[CASC];
-  static mat4 sunView(vec3 ctr, vec3 sn, float r) {  // orthographic, snapped to whole texels so that edges hold still while the camera moves
+  mat4 sunView(vec3 ctr, vec3 sn, float r) const {  // orthographic, snapped to whole texels so that edges hold still while the camera moves
     const float D = r > 300 ? 2200.f : 420.f;
     mat4 L = mLook(ctr + sn * D, ctr, {0, 1, 0});
     float tx = 2 * r / SM;
@@ -3774,36 +3793,68 @@ struct Renderer {
   int calm = 0;
   float budget = 13.5f;
   bool dozing = false;  // dozing: only a few pictures a second are made and the chip runs at its slowest, which says nothing about what it can do
-  int tqTurn = 0;       // only one picture in four is timed: asking costs a break in the GPU's work
+  int tqTurn = 0;  // sample both halves of the alternating shadow update
+  bool timing = false;
   void clockStart() {
-    if (tqTurn = (tqTurn + 1) & 3; tqTurn) return;
+    timing = false;
+    if (tqTurn = (tqTurn + 1) % 3; tqTurn) return;
     if (!tq[0]) glGenQueries(4, tq);
     if (tqOn[tqAt]) {
       GLint ok = 0;
       glGetQueryObjectiv(tq[tqAt], GL_QUERY_RESULT_AVAILABLE, &ok);
-      if (ok) {
+      if (!ok) return;  // a busy GPU must never stall the CPU for a measurement
+      {
         GLuint64 ns = 0;
         glGetQueryObjectui64v(tq[tqAt], GL_QUERY_RESULT, &ns);
         float ms = ns * 1e-6f;
-        if (ms > .05f && ms < 400) {
+        if (ms > .05f && ms < 10000) {
+          ms = std::min(ms, 400.f);
           gpuMs = gpuMs == 0 ? ms : lerp(gpuMs, ms, .2f);
           pace();
         }
       }
     }
     glBeginQuery(GL_TIME_ELAPSED, tq[tqAt]);
+    timing = true;
   }
   void clockStop() {
-    if (tqTurn) return;
+    if (!timing) return;
     glEndQuery(GL_TIME_ELAPSED);
     tqOn[tqAt] = true;
     tqAt = (tqAt + 1) & 3;
   }
   bool lite =
       false;  // the last resort for slow graphics: coarser meshes sooner, no mirrored scene, no beams of light, no reflections of the screen on dry ground
+  enum Quality { ADAPTIVE, NATIVE, PERFORMANCE };
+  int quality = ADAPTIVE, applied = -1;
+  bool software = false;
+  void capabilities() {
+    const char *gpu = (const char *)glGetString(GL_RENDERER);
+    software = gpu && (strstr(gpu, "llvmpipe") || strstr(gpu, "softpipe") || strstr(gpu, "Software Rasterizer") || strstr(gpu, "SWR"));
+    if (software && quality != NATIVE) SM = 1024;
+    fprintf(stderr, "OpenGL %s on %s%s\n", glGetString(GL_VERSION), gpu ? gpu : "unknown renderer", software ? " (software)" : "");
+  }
+  // The HUD always uses the drawable's native dimensions. Adapt just the
+  // 3D picture, with a ceiling on the pixel count for ultrawide displays.
+  float sceneScale(int w, int h) {
+    if (applied != quality) {
+      applied = quality;
+      calm = 0;
+      gpuMs = 0;
+      scale = software && quality != NATIVE ? .65f : 1.f;
+      lite = quality == PERFORMANCE || (software && quality != NATIVE);
+      for (bool &q : tqOn) q = false;
+    }
+    if (quality == NATIVE) return 1;
+    const float pixels = software ? 960 * 540 : quality == PERFORMANCE ? 1280 * 720 : 2560 * 1440;
+    return scale * std::min(1.f, sqrtf(pixels / (w * (float)h)));
+  }
   void pace() {
-    if (dozing) calm = 0;
-    if (++calm < 12) return;
+    if (dozing || quality == NATIVE) {
+      calm = 0;
+      return;
+    }
+    if (++calm < (gpuMs > budget * 1.35f ? 5 : 12)) return;
     float s = scale;
     if (gpuMs > budget) {
       if (scale > .55f)
@@ -3815,7 +3866,7 @@ struct Renderer {
     } else if (gpuMs < budget * .62f && calm > 60) {
       if (scale < 1)
         s = std::min(1.f, scale / .88f);
-      else if (lite && gpuMs < budget * .3f) {
+      else if (lite && quality != PERFORMANCE && gpuMs < budget * .3f) {
         lite = false;
         calm = 0;
       }
@@ -3880,7 +3931,7 @@ struct Renderer {
     mat4 RVP = P * Vm * M;
     vec3 rcam{v.eye.x, 2 * plane - v.eye.y, v.eye.z};
     const float px = 2 * tanf(v.fov * .5f) / H * (lite ? 2.8f : 1.6f), crude = lite ? 6.f : 3.f;
-    auto TX = [crude](int c) { return R[c] / SM * crude; };
+    auto TX = [this, crude](int c) { return R[c] / SM * crude; };
     const Cull view(VP, true);
     hang(view, VP, v.eye);
     std::vector<Batch> inMain = pick(view, v.eye, px, 0, 1e9f, &veil, 0), inMirror, inSh[3], inThin[3];
@@ -4447,7 +4498,7 @@ struct Atlas {  // pages of a texture array. A UV's page is the whole part of it
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY_EXT, 16);
+    anisotropy(GL_TEXTURE_2D_ARRAY, 16);
     page.clear();
     ctx.clear();
     page.shrink_to_fit();
@@ -73185,7 +73236,8 @@ struct SaveData {
   float armor = 0, hour = 17.1f, lap = 0, air = 0, top = 0, pin[2] = {};
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
-  bool music = true, shake = true, invert = false, mute = false;
+  bool music = true, shake = true, invert = false, mute = false, hdr = true;
+  int graphics = Renderer::ADAPTIVE;
   int gain = 2, sky = 0, view[2] = {};  // the options, which outlive a game. mute: car radios stay off; view: the cameras
   bool begun() const { return jobs || secs >= 1; }
   // Every line of the file: written, read and compared through this one list, what matters most first.
@@ -73232,6 +73284,8 @@ struct SaveData {
     v.num("invert", invert, 0, 1);
     v.num("mouse", gain, 0, 4);
     v.num("weather", sky, 0, 3);
+    v.num("graphics", graphics, 0, 2);
+    v.num("hdr", hdr, 0, 1);
     v.num("radio_off", mute, 0, 1);
     v.row("camera", view, 2, 0, 2);
   }
@@ -73760,9 +73814,20 @@ struct Front {
       case 5:
         sky = (sky + d + 4) % 4;
         break;
+      case 6:
+        R.quality = (R.quality + d + 3) % 3;
+        break;
+      case 7:
+        R.allowHDR = !R.allowHDR;
+        break;
     }
   }
-  static const int OPT_N = 6;
+#if defined(_WIN32) || (defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR))
+  static const int OPT_N = 8;
+#else
+  static const int OPT_N = 7;
+#endif
+  static constexpr float OPT_H = OPT_N == 8 ? 38 : 43;
   std::string optValue(int i) const {
     static const char *D[] = {"DAWN", "MORNING", "NOON", "AFTERNOON", "GOLDEN HOUR", "NIGHT", "MIDNIGHT"}, *S[] = {"AS IT COMES", "CLEAR", "RAIN", "FOG"},
                       *G[] = {"SLOW", "EASY", "NORMAL", "QUICK", "FAST"};
@@ -73771,7 +73836,9 @@ struct Front {
            : i == 2 ? invert ? "ON" : "OFF"
            : i == 3 ? G[gain]
            : i == 4 ? D[dayPart(title ? startHour : gEnv.hour)]
-                    : S[sky];
+           : i == 5 ? S[sky]
+           : i == 6 ? R.quality == Renderer::NATIVE ? "NATIVE" : R.quality == Renderer::PERFORMANCE ? "PERFORMANCE" : "ADAPTIVE"
+                    : !R.allowHDR ? "OFF" : R.outputMode == 2 ? "AUTO / HDR10" : R.outputMode == 1 ? "AUTO / scRGB" : "AUTO / SDR";
   }
 
   // ---- handling. Returns what the game should do ----
@@ -74025,7 +74092,7 @@ struct Front {
       ink.side(0, 0, W_ * .75f, H, C(Ink::NIGHT, .72f), C(Ink::NIGHT, 0));
     }
     const float bx = 392, bw = std::min(W_ - bx - 44, 900.f), by = title ? 262 : 160,
-                bh = std::min(H - by - 74, page == OPTIONS ? 98 + OPT_N * 48 - 14.f
+                bh = std::min(H - by - 74, page == OPTIONS ? 78 + OPT_N * OPT_H
                                            : page == STATS ? 404.f
                                                            : 999.f);
     if (title) {
@@ -74086,22 +74153,22 @@ struct Front {
     Hud::list(tab, x + 26, y + 84, w - 50, h - 92, z);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather"};
-    static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN};
+    static const char *N[] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Graphics", "HDR output"};
+    static const int I[] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_STAR, IC_MOON};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
     const float vw = 236, vx = x + w - vw - 30;
     valueX = vx + vw * .5f;
     for (int i = 0; i < OPT_N; i++) {
-      float yy = y + 98 + i * 48;
+      float yy = y + 68 + (i + .5f) * OPT_H;
       bool on = i == opt;
-      if (on) ink.box(x + 18, yy - 21, w - 36, 42, 8, C(0x34313b));
+      if (on) ink.box(x + 18, yy - 18, w - 36, 36, 8, C(0x34313b));
       ink.icon(I[i], x + 46, yy, 23, C(on ? Ink::CAB : Ink::PAPER));
       ink.text(FN_BODY, 21, x + 74, yy, C(Ink::PAPER), N[i]);
       ink.box(vx, yy - 15, vw, 30, 6, C(on ? Ink::CAB : 0x24222a));
       ink.text(FN_CAPS, 17, vx + vw * .5f, yy + .5f, C(on ? Ink::NIGHT : Ink::PAPER), optValue(i), 0);
       for (float s : {-1.f, 1.f}) ink.icon(IC_CHEV, vx + vw * .5f + s * (vw * .5f - 15), yy, 12, C(on ? Ink::NIGHT : Ink::DUST), Ink::Fx(), s * PI / 2);
-      spots.push_back({x + 18, yy - 23, w - 36, 46, 200 + i});
+      spots.push_back({x + 18, yy - OPT_H * .5f, w - 36, OPT_H, 200 + i});
     }
   }
   static std::string miles(double m) { return m * 6.2137e-4 < 10 ? fmt("%.2f mi", m * 6.2137e-4) : fmt("%.1f mi", m * 6.2137e-4); }
@@ -74301,6 +74368,8 @@ void Saves::keep(SaveData &d) const {
   d.invert = front.invert;
   d.gain = front.gain;
   d.sky = front.sky;
+  d.graphics = R.quality;
+  d.hdr = R.allowHDR;
   d.mute = ears.mute;
   d.view[0] = cam.mode;
   d.view[1] = mcam.mode;
@@ -74312,6 +74381,8 @@ void Saves::options() const {
   front.invert = d.invert;
   front.gain = d.gain;
   front.sky = d.sky;
+  R.quality = d.graphics;
+  R.allowHDR = d.hdr;
   ears.mute = d.mute;
   cam.mode = d.view[0];
   mcam.mode = d.view[1];
@@ -74510,6 +74581,7 @@ struct Game {
   bool again = false;  // the weather to come back to; again: the same moment is shown once more
   // show is called between the stages with the share of the work that is done, so that the window can say something meanwhile.
   void init(const std::function<void(float)> &show = [](float) {}) {
+    R.capabilities();
     ink.init();
     R.makeNoise();
     show(.1f);
@@ -74548,6 +74620,11 @@ struct Game {
   // One small thing of every kind in daylight, at night and in the rain, drawn behind the loading picture: the graphics driver finishes a shader when something
   // is first drawn with it, and nobody should meet that pause in the street.
   void warm(GLuint fb, int pw, int ph, float scale, const std::function<void(float)> &show = [](float) {}) {
+    // Exercise every shader at a modest size. Compiling it does not depend
+    // on window size, especially on a CPU renderer or a 4K desktop.
+    const float warmScale = std::min(scale, 384.f / std::max(pw, ph));
+    pw = std::max(64, (int)(pw * warmScale));
+    ph = std::max(64, (int)(ph * warmScale));
     const Env sky = gEnv;
     const Puddle at = R.pud.empty() ? Puddle{-33, 0, 1, 1} : R.pud[0];
     View v;
@@ -74563,7 +74640,7 @@ struct Game {
       b.quad({at.x, .3f, at.z - 1}, {at.x, .3f, at.z + 1}, {at.x, 2, at.z + 1}, {at.x, 2, at.z - 1});
       if (!one[f].vb) one[f].upload(m);
       show((k + 1.f) / (2 * FM_N));
-      R.resize(std::max(64, (int)(pw * scale)), std::max(64, (int)(ph * scale)));
+      R.resize(pw, ph);
       gEnv.hour = k < FM_N ? 16 : 21.5f;
       gEnv.rain = gEnv.wet = k < FM_N ? 0 : 1;
       R.insts.clear();
@@ -74600,7 +74677,8 @@ struct Game {
     R.gpuMs = 0;
     R.calm = 0;
     R.scale = 1;
-    R.lite = false;  // as if nothing had happened
+    R.lite = false;
+    R.applied = -1;
   }
   // A number that is none spreads to everything it touches. A car or a passer-by who has caught one is gone; the player is put back where he was well a moment
   // ago.
@@ -74967,6 +75045,9 @@ struct Pacer {
   bool loose = false;
   void screen(double h) {
     if (!(h >= 24 && h <= 500)) h = 60;
+#ifndef __APPLE__
+    h = std::min(60., h);  // target 60 even on 100 or 144 Hz screens
+#endif
     if (fabs(h - hz) < .5) return;
     hz = h;
     each = h > 90 ? 2 : 1;
@@ -75015,10 +75096,24 @@ struct Pacer {
   // Seconds to hold a finished picture back so that it goes out on the right beat. Whether handing it over waits for the screen differs from system to system:
   // if it does, flip tells where the beat is, and if not, an even distance to the last one has to do; the hair less lets a delay that crept in wear off.
   double wait(double t) {
+#ifndef __APPLE__
+    // Absolute deadlines avoid accumulating sleep jitter. Leave a small lead
+    // for the swap to meet vblank. Rebase after stalls, drags and restores.
+    const double interval = 1 / hz;
+    if (flip == 0 || t - flip > 2 * interval) {
+      due = t;
+      return 0;
+    }
+    if (fabs(due - flip) > interval * .7) due = flip;
+    due += interval;
+    if (t > due + interval * .5) due = t;
+    return std::max(0., due - t - (loose ? 0. : .002));
+#else
     double e = (each > 1 || loose) && flip > 0 ? std::max(flip + (each - .45) / hz, due + (each - .002) / hz) : t;
     if (e < t || e - t > .1) e = t;
     due = e;
     return e - t;
+#endif
   }
   // The picture was handed over from a to b. For a window that nobody sees, and on some systems always, the program is not held up then: it would draw hundreds
   // a second and empty the battery. Half a second of that and the clock keeps the beat, until the screen does again.
@@ -75626,7 +75721,6 @@ struct Window {
   Pacer pace;
   bool quit = false, ready = false, fresh = true, grabbed = false, busy = false, menus = true, turning = false;
   int pw = 1, ph = 1;
-  float scale = 1;
   double hidden = 0, touched = 0;  // fresh: the picture's place on the screen has changed; busy: a picture is being made; turning: on the way to or from full
                                    // screen, when the system may take the keys away for a moment
   // Looking around with the mouse holds the pointer still and hides it. Both calls count, so each is made once.
@@ -75894,7 +75988,6 @@ struct Window {
     pw = w;
     ph = h;
     msg<void>(ctx, "update");
-    scale = std::min(1.f, 1700.f / pw);
     id s = msg<id>(win, "screen");
     double hz = 0;
     if (can(s, "maximumFramesPerSecond")) hz = (double)msg<long>(s, "maximumFramesPerSecond");
@@ -75926,7 +76019,7 @@ struct Window {
     const double t0 = now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, 0, pw, ph, scale * R.scale);
+    game.frame(dt, 0, pw, ph, R.sceneScale(pw, ph));
     pace.cost(std::max((float)(now() - t0) * 1000, R.gpuMs));
     show();
     msg<void>(fp, "drain");
@@ -75951,7 +76044,7 @@ struct Window {
     open();
     saves.open(Saves::folder());
     game.init([this](float k) { loading(k); });
-    game.warm(0, pw, ph, scale, [this](float k) { loading(.95f + .05f * k); });
+    game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
     game.in = Input();
     held.none(game.in);
     ready = true;
@@ -76040,7 +76133,6 @@ struct Window {
   DesktopOutput output;
   bool quit = false, ready = false, fresh = true, grabbed = false, busy = false, menus = true;  // as in the Cocoa window
   int pw = 1, ph = 1;
-  float scale = 1;
   double touched = 0;
   bool hidden = false;
   void grab(bool on) {
@@ -76154,7 +76246,6 @@ struct Window {
     fresh = false;
     pw = w;
     ph = h;
-    scale = std::min(1.f, 1700.f / pw);
     pace.screen(plat::hertz());
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
@@ -76175,7 +76266,7 @@ struct Window {
     const double t0 = plat::now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, output.begin(*this), pw, ph, scale * R.scale);
+    game.frame(dt, output.begin(*this), pw, ph, R.sceneScale(pw, ph));
     pace.cost(std::max((float)(plat::now() - t0) * 1000, R.gpuMs));
     show();
     busy = false;
@@ -76203,7 +76294,7 @@ struct Window {
     plat::labels(ink.label);
     saves.open(dir);
     game.init([this](float k) { loading(k); });
-    game.warm(0, pw, ph, scale, [this](float k) { loading(.95f + .05f * k); });
+    game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
     game.in = Input();
     held.none(game.in);
     ready = true;
@@ -76277,7 +76368,6 @@ struct Window {
   bool resetWarp = false;
   int physical[256] = {}, xkbBase = -1;
   int pw = 1280, ph = 720, lastMx = 0, lastMy = 0, warpX = 0, warpY = 0;
-  float scale = 1;
   double touched = 0;
 
   // Key positions keep movement and number shortcuts reachable on non-US layouts.
@@ -76633,7 +76723,6 @@ struct Window {
   void place() {
     if (!fresh) return;
     fresh = false;
-    scale = std::min(1.f, 1700.f / pw);
     pace.screen(60.0);
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
@@ -76654,7 +76743,7 @@ struct Window {
     const double t0 = now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, output.begin(*this), pw, ph, scale * R.scale);
+    game.frame(dt, output.begin(*this), pw, ph, R.sceneScale(pw, ph));
     pace.cost(std::max((float)(now() - t0) * 1000, R.gpuMs));
     show();
     busy = false;
@@ -76674,7 +76763,7 @@ struct Window {
     open();
     saves.open(Saves::folder());
     game.init([this](float k) { loading(k); });
-    game.warm(0, pw, ph, scale, [this](float k) { loading(.95f + .05f * k); });
+    game.warm(0, pw, ph, 1, [this](float k) { loading(.95f + .05f * k); });
     game.in = Input();
     held.none(game.in);
     ready = true;
