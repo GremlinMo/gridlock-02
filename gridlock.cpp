@@ -29866,7 +29866,7 @@ struct Wrecker {
       m.st = S(0x3a5a4a, M_METAL, .5f);
       m.cyl(lamp + vec3{0, .05f, 0}, lamp + vec3{0, .15f, 0}, .17f, .04f, 12, false);
     }
-    if (!out) o.lights.push_back({lamp + vec3{0, -.2f, 0}, vec3{1.5f, 1.15f, .72f}, 6.5f});
+    if (!out) o.lights.push_back({lamp + vec3{0, -.2f, 0}, vec3{1.5f, 1.15f, .72f}, 6.5f, {}, 0});
     if (use == 1 || use == 2) {  // a rug
       const float a = std::min(1.3f, ru.du * .28f), b = std::min(.95f, ru.dw * .24f);
       const vec3 rc{r.r(.35f, .6f), r.r(.14f, .3f), r.r(.14f, .3f)};
@@ -31140,6 +31140,13 @@ struct World {
     auto down = t.felled.lower_bound(q->s0);
     return down != t.felled.end() && *down < q->s1;
   }
+  // Within the walls of a house that has been opened up?
+  bool gutted(vec3 e) const {
+    for (const Breach &b : hurt)
+      if (const Tile &t = *tile[b.tile]; t.state == Tile::LIVE)
+        if (const Kit::Part *q = partOf(t, b.src); q && e.y < q->y1 && within(q->p, {e.x, e.z})) return true;
+    return false;
+  }
   // The house that solid i is, or was before it had holes in it.
   const Solid *house(int i) const {
     const int k = srcOf(i);
@@ -31195,7 +31202,7 @@ struct World {
     for (const Breach &b : hurt)
       if (b.tile == t.id && b.src >= q->s0 && b.src < q->s1 && b.kind != HK_FELL)
         s += b.kind == HK_SAWN ? .30f : b.r * b.r / 6.2f * (b.level() ? .4f : b.c.y < land + 5 ? 1.f : b.c.y < land + 9 ? .7f : .42f);
-    return s / clampf(1.6f + A / 95 + q->y1 / 22, 3.2f, 7.f);
+    return s / clampf(.65f + A / 130 + q->y1 / 26, 1.9f, 6.f);  // a narrow row house takes three or four rockets down low, a loft building six or seven
   }
   // Brings the house down at the moment `when`, or as soon after it as the workers have broken it up. from: where the last blow landed.
   bool fell(int id, int src, vec3 from, float when, uint32_t seed) {
@@ -59244,6 +59251,7 @@ static Skater sk8;
 static const float LAUNCH_Z = .118f, LAUNCH_X = .335f, NOZZLE_X = -.665f;                         // the axis of the tube, its mouth and its far end
 static const float BAR_Y = -.030f, BAR_Z = .004f, BAR_R = .034f, BAR_0 = .345f, BAR_1 = .80f;      // the blade: its plane, middle line, half width and ends
 static const vec3 SAW_BOW{.175f, .015f, .168f};                                                    // where the left hand holds the saw
+static const vec3 SAW_GRIP{-.006f, 0, .058f};                                                       // and the right: the upper back corner of the rear loop
 static vec4 tLaunch, tVent, tRound, tSawName, tSawDisc, tSawTag, tBar;
 static void paintArms() {
   tLaunch = gAtlas.add(384, 72, [](Paint &p) {
@@ -59839,12 +59847,21 @@ struct Havoc {
     weigh(tile, src, b.c, by);
     return true;
   }
+  struct Jolt {
+    int tile, s0;
+    float k;
+  };
+  std::vector<Jolt> jolt;  // blows that made no hole of their own, such as a rocket through the hole of the last one
   // Does the house still stand after that?
   void weigh(int tile, int src, vec3 from, int by) {
     const Tile &t = *W.tile[tile];
-    const float s = W.strain(t, src);
+    const Kit::Part *of = World::partOf(t, src);
+    float s = W.strain(t, src);
+    if (of && s > 0)
+      for (const Jolt &j : jolt)
+        if (j.tile == tile && j.s0 == of->s0) s += j.k;
     if (s < .55f || !t.doom.empty()) return;
-    const Kit::Part *q = World::partOf(t, src);
+    const Kit::Part *q = of;
     if (!q || keptIn(q->p, 5)) return;
     vec3 c{0, q->y1 * .5f, 0};
     for (vec2 v : q->p) c += vec3{v.x, 0, v.y} * (1.f / q->p.size());
@@ -59867,7 +59884,13 @@ struct Havoc {
     bool gave = sol >= 0 && W.sol[sol].prop < 0 && open(p, n, d, sol, 2.35f * power * r.r(.93f, 1.07f), HK_BLAST, by);
     if (!gave) {
       if (len(n) > .5f) fx.pock(p, n, 1.7f * power, .9f, 3);
-      gave = nearby(p, 2.9f * power, 1.9f * power, by);
+      gave = nearby(p, 2.9f * power, 1.9f * power, by) || below(p, d, 2.1f * power, by);
+      if (const int in_ = !gave && sol >= 0 ? W.srcOf(sol) : -1; in_ >= 0 && !kept(p))
+        if (const int tile = W.sol[sol].tile; const Kit::Part *of = World::partOf(*W.tile[tile], in_)) {
+          jolt.push_back({tile, of->s0, .22f * power});
+          if (jolt.size() > 24) jolt.erase(jolt.begin());
+          weigh(tile, in_, p, by);
+        }
       const Ground g = W.ground(p.x, p.z, p.y + .5f);
       if (p.y - g.y < 1) {  // a piece of the street goes up
         const bool soft = g.surf == SF_GRASS || g.surf == SF_DIRT;
@@ -59893,6 +59916,18 @@ struct Havoc {
     if (sol < 0) return false;
     const Touch q = masonry(o + dir * best, dir);
     return open(o + dir * best, q.n, dir, sol, size * (1 - .35f * best / reach), HK_BLAST, by);
+  }
+  // A blast on a roof or an upper floor that struck something which will not give, the parapet or a chimney: what it stands on opens instead, a step or two back
+  // along the way it came.
+  bool below(vec3 p, vec3 d, float size, int by) {
+    const vec3 back = -norm(flat(d) + vec3{1e-4f, 0, 0}), down{0, -1, 0};
+    for (float o : {.4f, 1.3f, 2.2f, 3.1f}) {
+      int s = -1;
+      const vec3 e = p + back * o + vec3{0, .4f, 0};
+      const float t = W.ray(e, down, 2.4f, false, &s);
+      if (t < 2.39f && s >= 0 && W.house(s) && open(e + down * t, {0, 1, 0}, down, s, size, HK_BLAST, by)) return true;
+    }
+    return false;
   }
   // Street furniture and saplings around a blast.
   void uproot(vec3 p, float R_, int by) {
@@ -59980,7 +60015,12 @@ struct Havoc {
       const vec3 e = n.p + vec3{0, .9f, 0} - q.p;
       const float s = clampf(dot(e, f), 0, t);
       const vec3 o = e - f * s;
-      if (len(flat(o)) < .42f && fabsf(o.y) < .95f && s < t) t = s, who = i, sol = car = -1;
+      if (len(flat(o)) > .42f || fabsf(o.y) > .95f || s >= t) continue;
+      if (q.t < .10f && q.by == DR_PLAYER) {  // too close for the fuse: he is bowled over, and it flies on
+        if (n.rag < 0) life.hit(i, n.p + vec3{0, 1.2f, 0}, f * 7.f + vec3{0, 2, 0}, .45f), gEvents.push(EV_PED_HIT, n.p, 6, i, q.by);
+        continue;
+      }
+      t = s, who = i, sol = car = -1;
     }
     if (police.heli.on && len(police.heli.p - q.p) < 2.6f) t = 0, who = -2;
     fx.contrail(q.p + f * (L * .5f), f, lit);
@@ -60131,6 +60171,7 @@ struct Havoc {
     down.clear();
     wait.clear();
     stump.clear();
+    jolt.clear();
     for (Chunk &c : chunk) c = Chunk();
     seen = gTime;
   }
@@ -61306,11 +61347,12 @@ struct Player {
     x = norm(x);
     vec3 z = cross(-pm, x), o = h + x * .075f + pm * .028f;
     if (w >= WP_PISTOL && len(aim) > .1f) {
+      o = w >= WP_RPG ? h + x * .070f + pm * .030f : h + fd * .06f + pm * .028f;  // the big ones sit where the fingers close, however the wrist is bent
       x = norm(lerp(x, norm(aim), sat(len(aim))));
       z = norm(projPlane({0, 1, 0}, x));
-      o = h + fd * .06f + pm * .028f;
     }
     X = frame(x, cross(z, x), z, o);
+    if (w == WP_SAW) X = X * mTrans(-SAW_GRIP);
     return true;
   }
   float loadW() const { return loadT < 0 ? 0 : smooth(0, .30f, loadT) * smooth(LOAD, LOAD - .35f, loadT); }  // how far the tube is off the shoulder for a new round
@@ -61448,7 +61490,7 @@ struct Player {
       if (gnawAt != 100000 + c) gnawAt = 100000 + c, gnaw = 0;
       gnaw += dt;
       if (beat) {
-        cars.hurt(c, at, f, .026f, DR_PLAYER);
+        cars.hurt(c, at, f, .009f, DR_PLAYER);
         gEvents.push(EV_PUNCH, at, 1, -1, DR_PLAYER);
         if (k.health <= 0 && !k.wrecked) k.fireT = std::max(k.fireT, 4.6f);
       }
@@ -61467,6 +61509,7 @@ struct Player {
         if (best >= 0 && k.s().cls == VC_CAR) {
           tearOff(k, best, f * -1.6f + vec3{0, 2.2f, 0});
           snd.play(SX_CLANK, .7f, 0, .8f);
+          police.crime(.2f, 1, hero.p);
         }
       }
       return;
@@ -62356,7 +62399,7 @@ struct Player {
           thrown(vec3{r.r(-2, 2), 6, r.r(-2, 2)}, r.dir() * 4);
         } else if (l < 9 && hero.mode != PM_CAR) {
           float k = 1 - l / 9;
-          hero.hurt(k * 1.1f);
+          hero.hurt(e.by == DR_PLAYER && e.who < 0 ? std::min(k * 1.1f, .72f) : k * 1.1f);  // his own rocket teaches him a lesson, but only the second one is final
           shake = std::max(shake, k);
           if (k > .2f) thrown(norm(d) * (4 + 9 * k) + vec3{0, 3 * k, 0}, r.dir() * 5);
         }
@@ -62646,6 +62689,33 @@ struct Player {
     }
     return o;
   }
+  // The left hand closes on the tool wherever the right one has really put it: at `at` in its own frame, round a bar that runs along `bar`, the palm more or
+  // less towards `face`. The forearm turns the hand, and the hand moves the forearm, so it goes round three times.
+  void clasp(BodyIn &o, vec3 at, vec3 bar, vec3 face) const {
+    for (int i = 0; i < 3; i++) {
+      const Skel k = solveBody(o);
+      mat4 X;
+      if (!fist(k, hero.weapon, toolDir(), X)) return;
+      const vec3 h = k.j[J_HAL], fd = norm(h - k.j[J_ELL]), a = xdir(X, bar);
+      vec3 pm = cross(a, fd);
+      if (len(pm) < .15f) return;
+      pm = norm(pm);
+      if (dot(pm, xdir(X, face)) < 0) pm = -pm;
+      o.pmL = pm * .112f;
+      o.haL = h + xform(X, at) - (h + norm(projPlane(fd, pm)) * .070f + pm * .030f);
+    }
+  }
+  // The right hand closes round the grip, which stands along `up`: the palm lies square to the forearm, so that the wrist stays straight.
+  void grasp(BodyIn &o, vec3 up, vec3 face, float k) const {
+    for (int i = 0; i < 2; i++) {
+      const Skel sk_ = solveBody(o);
+      vec3 pm = cross(up, norm(sk_.j[J_HAR] - sk_.j[J_ELR]));
+      if (len(pm) < .15f) return;
+      pm = norm(pm);
+      if (dot(pm, face) < 0) pm = -pm;
+      o.pmR = norm(lerp(face, pm, k)) * .112f;
+    }
+  }
   // Both hands on the launcher or the saw.
   void carry(BodyIn &o) const {
     const vec3 U{0, 1, 0}, F = yawDir(hero.yaw), rt = cross(F, U), d = toolDir(), up = norm(projPlane(U, d)), s = cross(d, up);
@@ -62659,16 +62729,19 @@ struct Player {
       const vec3 g = lerp(o.pelvis + F * .15f + U * .24f + rt * .22f, sh + d * .235f - s * .055f + up * .010f, w) - d * (.05f * kick) + up * (.035f * kick);
       o.look = norm(lerp(o.look, lerp(d, norm(F + U * -.25f), l), std::max(w, l * .8f)));
       reachTo(o, 1, g, -up * .9f + s * .55f, 1, -s * .112f);
-      vec3 h = g + d * .145f + up * .052f - s * .020f, pole = -up * .9f - s * .5f, palm = up * .10f + s * .05f;
-      if (l > .01f) {  // down to the belt for a round, up to the mouth with it, and home
+      grasp(o, up, -s, 1 - w);
+      reachTo(o, 0, g + d * .17f + up * .06f - s * .04f, -up * .9f - s * .45f + d * .25f, 1, s * .112f);
+      clasp(o, {.170f, 0, LAUNCH_Z}, {1, 0, 0}, {0, -1, 0});  // round the bare tube ahead of the trigger
+      if (vec3 h = o.haL, palm = o.pmL; l > .01f) {  // down to the belt for a round, up to the mouth with it, and home
         const float a = loadT;
         const vec3 belt = o.pelvis - rt * .22f - F * .10f + U * .04f, mouth = g + d * (LAUNCH_X + .20f) + up * .035f, seat = mouth - d * .13f;
         vec3 q = lerp(belt, mouth, smooth(.42f, .95f, a));
         q = lerp(q, seat, smooth(1.02f, 1.16f, a));
         q = lerp(h, q, smooth(.05f, .38f, a));
         h = lerp(q, h, smooth(1.28f, LOAD, a));
+        palm = lerp(palm, up * .10f + s * .05f, l);
+        reachTo(o, 0, h, -up * .9f - s * .5f, 1, palm);
       }
-      reachTo(o, 0, h, pole, 1, palm);
       return;
     }
     const float w = aimW, k = clock * TAU, buzz = sawT > .7f ? .0022f + .0028f * rev + .003f * bite : 0;
@@ -62686,8 +62759,10 @@ struct Player {
       o.spine = norm(o.spine + f0 * (.10f - .10f * p));
     }
     o.look = norm(lerp(o.look, d + U * .05f, w * .8f));
-    reachTo(o, 1, g, -up * .7f + s * .8f, 1, -s * .112f);
+    reachTo(o, 1, g + up * SAW_GRIP.z, -up * .7f + s * .8f, 1, -s * .112f);
+    grasp(o, norm(d + up), -s, 1);
     reachTo(o, 0, h, -up * .5f - s * .8f, 1, -up * .11f);
+    if (sawT >= .72f) clasp(o, SAW_BOW, {0, 1, 0}, {0, 0, -1});
   }
   BodyIn swimmer() const {  // crawl when he is going somewhere, treading water when he is not
     const vec3 b = base();
@@ -66058,6 +66133,7 @@ struct Replay {
     vec3 c = e - vec3{0, .15f, 0}, no;
     if (W.collide(c, .2f, 0, .3f, no) || W.ground(e.x, e.z, e.y + .1f).y > e.y - .12f || waterY(e.x, e.z) > e.y - .2f) return true;
     if (e.x < BR_X1 && e.x > BR_X2 && fabsf(fabsf(e.z - BR_Z) - 14.4f) < 2.4f && e.y > 20) return true;
+    if (W.gutted(e) && !W.gutted(recd.head(i).sk.j[J_CHEST])) return true;  // the wall may still be whole at that moment, and the camera would sit behind it
     for (int k = 0; k < VEH_MAX; k++)
       if (const VehS &o = recd.veh(i, k); o.kind >= 0 && k != self && dot(o.p - e, o.p - e) < 60 && boxed(o, e, e + vec3{0, .01f, 0}, .35f)) return true;
     return false;
@@ -76508,7 +76584,7 @@ struct Hud {
         for (size_t i = 0; i < row.size(); i++)
           if (!strcmp(row[i].d, "Punch")) {
             row[i].d = hero.weapon == WP_SAW ? "Hold: saw" : gun() ? "Fire" : "Swing";
-            if (gun() || hero.weapon == WP_SAW) row.insert(row.begin() + (long)i + 1, {"Q", "Aim"});
+            if (gun()) row.insert(row.begin() + (long)i + 1, {"Q", "Aim"});
             break;
           }
       if (g == GU_CAR && s.veh >= 0 && cars.v[s.veh].kind == VK_POLICE)
