@@ -26,15 +26,15 @@ The game uses macOS frameworks and needs no extra assets or libraries.
 
 ## Run it on Linux
 
-You’ll need Clang along with the X11, OpenGL and ALSA development headers (`clang`, `libx11-dev`, `libgl-dev`, `libasound2-dev` on Debian/Ubuntu) and `libcairo2` installed at runtime (loaded via `dlopen`).
+Use Clang or GCC with OpenGL 4.1 core, X11 (or XWayland), ALSA and Cairo. On Debian or Ubuntu you can install the dependencies and build with
 
 ```sh
-clang++ -std=c++17 -O2 gridlock.cpp -o gridlock \
-  -lX11 -lGL -lasound -lpthread -ldl -lm
+sudo apt install clang libx11-dev libgl-dev libasound2-dev libcairo2-dev fonts-dejavu-core fonts-liberation
+clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lcairo
 ./gridlock
 ```
 
-Press **F11** to toggle full screen.
+Press **F11** to toggle full screen. Movement uses physical key positions, so WASD works as ZQSD on a French keyboard.
 
 ## First ride
 
