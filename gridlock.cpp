@@ -67141,6 +67141,17 @@ inline void Traffic::init() {
           spot.push_back(o);
         }
   }
+  // The West 46th meet, one block south of the skate park. These are
+  // ordinary street cars. They stream, move, take damage and return to the
+  // same kerb like any other car. Buying one still gets it delivered home.
+  const int lineup[] = {VK_S2000, VK_PRELUDE, VK_NSX, VK_PRELUDE_R, VK_CIVIC};
+  int member = 0;
+  for (Spot &o : spot)
+    if (fabsf(o.p.z - stZ(46) - 4.85f) < .5f && o.p.x > avX(A10) + 28 && o.p.x < avX(A10) + 57 &&
+        o.kind >= 0 && o.kind < VK_SPORTBIKE && member < (int)(sizeof(lineup) / sizeof(*lineup))) {
+      o.kind = (int8_t)lineup[member++];
+      o.locked = false;
+    }
   Rng keep = cars.r;
   cars.r = Rng(5150);
   for (auto &o : spot)
