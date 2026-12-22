@@ -42704,6 +42704,11 @@ struct Post {
   int back = 0, front = 2;
   Scene &put() { return s[back]; }
   void send() { back = mid.exchange(back | 4, std::memory_order_acq_rel) & 3; }
+  void silence() {  // A minimized window skips the frame that would normally mute the mixer.
+    put() = Scene();
+    put().master = 0;
+    send();
+  }
   const Scene &get() {
     if (mid.load(std::memory_order_relaxed) & 4) front = mid.exchange(front, std::memory_order_acq_rel) & 3;
     return s[front];
@@ -75288,6 +75293,7 @@ struct Window {
         if (!mapped) {
           isFocused = false;
           away();
+          if (ready) snd.post.silence();
         }
         continue;
       }
@@ -75339,7 +75345,8 @@ struct Window {
       }
       if (ev.type == MotionNotify) {
         if (grabbed) {
-          if (warpSerial && ev.xmotion.serial >= warpSerial) {
+          if (warpSerial && ev.xmotion.serial < warpSerial) continue;
+          if (warpSerial) {
             lastMx = warpX;
             lastMy = warpY;
             warpSerial = 0;
@@ -75385,7 +75392,7 @@ struct Window {
         }
       }
     }
-    if (grabbed && (lastMx != pw / 2 || lastMy != ph / 2)) centre();
+    if (grabbed && !warpSerial && (lastMx != pw / 2 || lastMy != ph / 2)) centre();
   }
   void place() {
     if (!fresh) return;
