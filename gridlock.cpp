@@ -1473,7 +1473,7 @@ vec4 river(vec2 p,float amp){ vec2 w=vec2(-.79,.61)*uTime; vec4 a=texture(uWave,
   vec2 s=a.xy*.55+bs*.60+c.xy*.45; float v=max(a.z-dot(a.xy,a.xy),0.)*.30+max(b.z-dot(b.xy,b.xy),0.)*.36+max(c.z-dot(c.xy,c.xy),0.)*.20; return vec4(s*amp,v*amp*amp,a.w*.25+b.w*.4+c.w*.35); }
 )GLSL";
 
-// Attributes 5..9 place an instance: rows of its matrix, paint colour (w: use it) and 1 + its row in the deformation texture. Static tiles leave them at their
+// Attributes 5..9 place an instance: rows of its matrix, paint colour (w > 0: use it, w - 1: wiper travel) and 1 + its row in the deformation texture. Static tiles leave them at their
 // constant defaults.
 static const char *VS_SCENE = R"GLSL(
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUV; layout(location=3) in vec4 aC; layout(location=4) in vec4 aM;
@@ -1500,7 +1500,28 @@ void bend(inout vec3 p,inout vec3 n,out vec3 sq,out float amt){ int r=int(aDef+.
 #if defined(P_BASE)&&defined(COLOUR)
 out vec3 vB; out vec3 vK;
 #endif
-void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5); if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); } vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
+void main(){ vec3 p=aP,n=aN.xyz,sq=vec3(0.); float amt=0.; int m=int(aM.x*255.+.5);
+  if(aDef!=0.){  // 0 rigid, -1 sweeping, positive rows carry collision damage
+#if defined(P_BASE) || (!defined(COLOUR) && !defined(CUTDEPTH))
+    // The spindle turns in the plane of the screen. Follow the actual glass along its normal, then dent both together.
+    if(aC.a<1.5/255.){
+      int side=int(aC.a*255.+.5);
+      vec4 h=texelFetch(uDef,ivec2(side,int(aUV.y)),0);
+      vec2 axis=vec2(h.y,-h.x);
+      if(aDef>.5 && aUV.x>2.5) p.xy+=.0004*axis;  // leave clearance for the creases in a damaged screen
+      if(aTint.w>1.){
+        vec4 b=textureLod(uDef,(aUV+vec2(.5,aTint.w-.5))/vec2(textureSize(uDef,0)),0.);
+        vec2 r=normalize(b.zw);
+        mat2 turn=mat2(r.y-1.,r.x,-r.x,r.y-1.);
+        vec2 d=turn*(vec2(p.z,dot(p.xy,h.xy))-h.zw),k=turn*vec2(n.z,dot(n.xy,h.xy));
+        p.z+=d.x; p.xy+=h.xy*d.y+axis*b[side];
+        n.z+=k.x; n.xy+=h.xy*k.y;
+      }
+    }
+#endif
+    if(aDef>.5){ bend(p,n,sq,amt); if(m==19||m==6) p+=normalize(n)*min(.16*(sq.x+sq.y+sq.z)+.02*amt,.035); }
+  }
+  vec4 q=vec4(p,1.),w=vec4(dot(aI0,q),dot(aI1,q),dot(aI2,q),1.); if(m==12){ float g=uGust,a=.035+.03*sin(g*.43+w.x*.031+w.z*.023); w.x+=a*sin(g*1.9+w.x*.55+w.z*.37+w.y*.6)+.012*sin(g*6.3+dot(w.xyz,vec3(2.1,3.3,1.7))); w.z+=a*cos(g*1.6+w.x*.41-w.z*.52+w.y*.5); w.y+=.5*a*sin(g*2.7+w.x*.9+w.z*.7); }      // foliage stirs in the wind
   gl_Position=uVP*w;
 #ifdef COLOUR
   vN=vec4(dot(aI0.xyz,n),dot(aI1.xyz,n),dot(aI2.xyz,n),amt); vec3 c=aC.rgb; if(m==17&&aTint.w>0.) c*=aTint.rgb; c=pow(c,vec3(2.2)); c*=.94-.30*pow(dot(c,vec3(.33)),1.5); vC=vec4(c,aM.y);
@@ -3065,6 +3086,10 @@ struct Renderer {
   int thin = 0;  // thin: how many of a pixel's four samples to leave out, for things that stand in the way of the camera
   // Queue a mesh for this frame. tint.rgb multiplies car paint (tint.w > 0 turns it on); def is a row of the deformation texture, or -1.
   void inst(const GpuMesh *m, const mat4 &x, vec4 tint = {1, 1, 1, 0}, int def = -1) { insts.push_back({m, x, tint, def, thin}); }
+  // Immutable rows after the dent lattices hold both blade paths, one row per angle, shared by every car of a kind.
+  static constexpr int SWEEP = 64;
+  static int sweepRow(int kind) { return DMAX + kind * (SWEEP + 1); }
+  static int defRows();
   // Uploads one vehicle's lattice for this frame (displacement of each node in the body frame, metres; node (i, j, k) is at index (i * LY + j) * LZ + k) and
   // returns the row to pass to inst(), or -1 when the frame is full.
   std::vector<vec4> defs;
@@ -3150,7 +3175,7 @@ struct Renderer {
     glDrawBuffer(GL_NONE);
     glReadBuffer(GL_NONE);
     defs.resize(DMAX * (LN + 1));
-    defTex = makeTex(LN + 1, DMAX, GL_RGBA32F, GL_RGBA, GL_FLOAT, defs.data(), false);
+    defTex = makeTex(LN + 1, defRows(), GL_RGBA32F, GL_RGBA, GL_FLOAT, nullptr);  // bend uses exact texels, blades interpolate
     lDat = makeTex(3, LMAX, GL_RGBA32F, GL_RGBA, GL_FLOAT, nullptr, false);
     lIdx = makeTex(GRID * 4, GRID, GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT, nullptr, false);
     glGenVertexArrays(1, &partVao);
@@ -32328,6 +32353,7 @@ struct Vehicle {  // PARKED and RAIL cars turn into SIM ones when something hits
   int driver = -1;
   int lane = -1;
   float laneS = 0, door = 0;
+  float wipe = 0;  // 0..1 out, -1..0 back. The snapshot carries the position in ex[0] (otherwise used by bikes).
   float idle = 0;  // driver: -1 nobody, 0 the player, else a DriverKind; set: how far each node has bent for good; dent: newest shape in gDents, -1 when
                    // undamaged; door: driver's door, 0 shut .. 1 wide open, below 0 the same on the passenger side; idle: seconds at rest
   float wv[4] = {}, toe[4] = {}, hitV = 0, crushT = 0, shiftT = 0, flipT = 0, fireT = 0, wetT = 0, sndT[3] = {}, exh = 0;
@@ -32944,7 +32970,9 @@ enum CarLit {
   LT_BLUE,
   LT_N
 };                 // meshes that glow, drawn over the lamps while they are on
+int Renderer::defRows() { return sweepRow(VK_SPORTBIKE); }
 struct CarModel {  // everything one kind of vehicle is made of, at one level of detail, in body axes
+  std::vector<vec4> sweep;
   Mesh body, part[VP_N], pane[VP_N], dpane[4], guts, lit[LT_N], livery[4];
   vec3 pivot[VP_N];
   mat4 plate[2];
@@ -33650,45 +33678,64 @@ struct CarBuild {
       k.turnFlat(c - vec3{h.x + .002f, 0, 0}, {0, 0, h.z * .82f}, {0, h.y * .82f, 0});
     });
   }
-  void wipers() {  // Resting on the pane, including the coarser glass on the older cars.
-    Pen k(&o.body);
+  void wipers() {  // Cut the rubber to fit the pane and bake its travel while the car is being built.
+    const float hand = -driverSide(kind);  // Build in driver-local coordinates, including the pane's actual triangle diagonals.
+    Mesh w;
+    Pen k(&w);
     const Mesh &g = o.pane[VP_GLASS_F];
     const vec3 up = norm(sh.screen(false, 0, .24f) - sh.screen(false, 0, 0)), out{up.y, -up.x, 0};
     const Finish frame = S(0x1d2023, M_PLAIN, .47f), arm = S(0x131518, M_PLAIN, .48f);
     const float span = kind == VK_TRUCK ? .62f : kind == VK_S2000 ? .50f : kind == VK_NSX ? .54f : .52f;
-    for (float z : {.020f - span, .066f}) {
-      auto onPane = [&](float t, float h) { return sh.screen(false, (z + t * span) / sh.G(0, h).z, h); };
-      const vec3 a = onPane(0, .080f), b = onPane(1, .120f);
-      // Cut through the actual triangles. Each change of facet gets a point on the edge of the rubber.
-      const float slope = dot(b - a, up) / span;
-      auto side = [&](vec3 p) { return dot(p - a, up) - (p.z - z) * slope; };
-      std::vector<vec3> path;
-      path.reserve(192);
+    o.sweep.resize((Renderer::SWEEP + 1) * (LN + 1));
+    std::vector<vec3> path;
+    path.reserve(192);
+    auto point = [&](size_t i) {
+      vec3 p = g.v[g.i[i]].p;
+      p.z *= hand;
+      return p;
+    };
+    auto cut = [&](vec3 a, vec3 b) {
+      path.clear();
+      const float slope = dot(b - a, up) / (b.z - a.z);
+      auto side = [&](vec3 p) { return dot(p - a, up) - (p.z - a.z) * slope; };
       for (size_t i = 0; i < g.i.size(); i += 3) {
-        vec3 p = g.v[g.i[i + 2]].p;
+        vec3 p = point(i + 2);
         for (int j = 0; j < 3; j++) {
-          const vec3 q = g.v[g.i[i + j]].p;
+          const vec3 q = point(i + j);
           const float d = side(p), e = side(q);
           if ((d < 0) != (e < 0)) path.push_back(lerp(p, q, d / (d - e)));
           p = q;
         }
       }
-      if (path.size() < 2) continue;
       std::sort(path.begin(), path.end(), [](vec3 p, vec3 q) { return p.z < q.z; });
-      auto at_ = [&](float t) {
-        const float u = z + t * span;
-        for (size_t i = 1; i < path.size(); i++)
-          if (path[i].z >= u && path[i].z > path[i - 1].z)
-            return lerp(path[i - 1], path[i], sat((u - path[i - 1].z) / (path[i].z - path[i - 1].z)));
-        return path.back();
-      };
+    };
+    auto glass = [&](float u) {
+      for (size_t i = 1; i < path.size(); i++)
+        if (path[i].z >= u && path[i].z > path[i - 1].z)
+          return lerp(path[i - 1], path[i], sat((u - path[i - 1].z) / (path[i].z - path[i - 1].z)));
+      return path.back();
+    };
+    for (int side : {0, 1}) {
+      const float z = side ? .066f : .020f - span;
+      auto onPane = [&](float t, float h) { return sh.screen(false, (z + t * span) / sh.G(0, h).z, h); };
+      const vec3 a = onPane(0, .080f), b = onPane(1, .120f);
+      cut(a, b);
+      if (path.size() < 2) continue;
+      auto at_ = [&](float t) { return glass(z + t * span); };
       std::vector<Ring> blade;
-      blade.reserve(path.size() / 2 + 2);
-      auto section = [&](vec3 p) { blade.push_back({p + out * .0049f, out * .0046f, up * .0032f, rubber.col, rubber.mat, rubber.rough}); };
+      blade.reserve(LN);
+      auto section = [&](vec3 p) {
+        // Keep the parked contour. Subdivide long, straight facets so the lip can flex over other facets as it turns.
+        vec3 c = p + out * .0049f, prev = blade.empty() ? c : blade.back().c;
+        int n = honda(kind) ? 1 : std::max(1, (int)ceilf((c.z - prev.z) / (kind == VK_TRUCK ? .009f : .014f)));
+        for (int i = 1; i <= n; i++)
+          blade.push_back({i == n ? c : lerp(prev, c, (float)i / n), out * .0046f, up * .0032f, rubber.col, rubber.mat, rubber.rough});
+      };
       section(at_(0));
       for (vec3 p : path)
         if (p.z > blade.back().c.z + .00008f && p.z < z + span - .00008f) section(p);
       section(at_(1));
+      const size_t first = w.v.size();
       k.m.st = rubber;
       k.m.loft(blade.data(), (int)blade.size(), 6);
       // Two pressure bridges, hinged at the saddle of the arm.
@@ -33706,10 +33753,46 @@ struct CarBuild {
       k.bar(pivot + out * .023f, elbow, .009f, .0048f, out);
       k.bar(elbow, saddle + out * .005f, .0056f, .0032f, out);
       k.m.cyl(saddle - up * .009f, saddle + up * .009f, .0065f, .0065f, 8);
+      // Columns 0,1 describe the spindles. Column 2 rotates the arm root without lift. Each subsequent column follows a rubber section.
+      if (blade.size() + 3 <= LN + 1) {
+        o.sweep[side] = {up.x, up.y, hand * pivot.z, dot(pivot, up) - drop() * up.y};
+        bool valid = true;
+        for (int j = 0; j <= Renderer::SWEEP; j++) {
+          const float angle = (70.f * PI / 180.f) * j / Renderer::SWEEP, sn = sinf(angle), cs = cosf(angle);
+          auto turn = [&](vec3 p) {
+            const float x = p.z - pivot.z, y = dot(p - pivot, up);
+            return pivot + vec3{0, 0, cs * x - sn * y} + up * (sn * x + cs * y);
+          };
+          cut(turn(a), turn(b));
+          if (path.size() < 2 || path.front().z > turn(a).z || path.back().z < turn(b).z) {
+            valid = false;
+            break;
+          }
+          vec4 *row = &o.sweep[j * (LN + 1)];
+          row[2] = {0, 0, hand * sn, cs};
+          for (size_t i = 0; i < blade.size(); i++) {
+            vec4 &v = row[3 + i];
+            const vec3 p = blade[i].c - out * .0049f;
+            (side ? v.y : v.x) = j ? dot(glass(turn(p).z) - p, out) + .00010f : 0;  // 0.1 mm for interpolation across facets
+            v.z = hand * sn;
+            v.w = cs;
+          }
+        }
+        // Unused colour alpha identifies the left/right mechanism. UV addresses the shared table, including the pressure frame and arm.
+        for (size_t i = first; valid && i < w.v.size(); i++) {
+          Vtx &v = w.v[i];
+          size_t t = 1;
+          while (t + 1 < blade.size() && blade[t].c.z < v.p.z) ++t;
+          float col = 2 + t + sat((v.p.z - blade[t - 1].c.z) / (blade[t].c.z - blade[t - 1].c.z));
+          v.c[3] = (uint8_t)side;
+          v.uv = {v.p.z < z - .03f ? 2.f : col, (float)Renderer::sweepRow(kind)};
+        }
+      }
       k.m.cyl(pivot - out * .020f, pivot + out * .026f, .017f, .012f, 10);
       k.m.st = frame;
       k.m.cyl(pivot + out * .026f, pivot + out * .029f, .0085f, .008f, 6);
     }
+    addMesh(o.body, w, hand < 0);
   }
   void seat(Mesh &d, vec3 hip, float w, Finish f, float rec = .30f, float hb = .33f, bool sporty = false) {
     SeatDef q;
@@ -38696,6 +38779,10 @@ struct CarArt {
     }
   }
   void take(int k, Out &q) {
+    if (R.defTex && !q.m[0].sweep.empty()) {
+      Renderer::tex(TU_DEF, GL_TEXTURE_2D, R.defTex);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, Renderer::sweepRow(k), LN + 1, Renderer::SWEEP + 1, GL_RGBA, GL_FLOAT, q.m[0].sweep.data());
+    }
     for (int l = 0; l < 2; l++) {
       CarModel &m = q.m[l];
       m.body = road(m.body, VEH[k].wheelR, honda(k) ? .35f : 1);
@@ -50198,6 +50285,14 @@ inline void Garage::step(float dt) {
   for (Vehicle &c : v) {
     if (!c.on) continue;
     upkeep(c, dt);
+    if (c.wipe != 0 || (gEnv.rain > .12f && c.engine && c.driver != DR_NONE && c.kind != VK_BUS && c.s().cls == VC_CAR)) {
+      if (c.mode == VM_PARKED || (c.broken | c.loose) >> VP_GLASS_F & 1)
+        c.wipe = 0;
+      else if (gEnv.rain <= .12f || c.driver == DR_NONE || !c.engine)
+        c.wipe = std::min(0.f, -fabsf(c.wipe) + dt * 2.6f);  // park before the rain dies away
+      else if ((c.wipe += dt * (1.22f + gEnv.rain * .83f + (c.gen & 15) * .009f)) >= 1)
+        c.wipe -= 2;
+    }
     if (c.mode != VM_SIM) {
       if (c.soft && c.s().cls == VC_CAR) bendStep(c, {0, 0, 0}, dt);
       continue;
@@ -50333,7 +50428,10 @@ inline void Garage::write(Snap &s) const {
     o.loose = c.loose;
     o.lights = c.lights | (c.siren ? VL_SIREN : 0);
     o.driver = (int8_t)c.driver;
-    if (c.s().cls != VC_CAR) bikeWrite(c, o);
+    if (c.s().cls != VC_CAR)
+      bikeWrite(c, o);
+    else
+      o.ex[0] = fabsf(c.wipe);
   }
   debris.write(s);
   for (const Vehicle &c : v)
@@ -52695,10 +52793,15 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       }
       return o.loose >> i & 1 ? X * hg.pose(o, i) : X;
     };
+    int shell = row;
+    if (!l && o.ex[0] > 0 && !((gone | o.loose) >> VP_GLASS_F & 1)) {
+      tint.w += Renderer::SWEEP * smooth(0, 1, o.ex[0]);
+      if (row < 0) shell = -2;  // pick() adds one. Zero still skips all deformation on rigid meshes.
+    }
     if (!apart)
-      R.inst(&g.whole, X, tint, row);
+      R.inst(&g.whole, X, tint, shell);
     else {
-      R.inst(&g.body, X, tint, row);
+      R.inst(&g.body, X, tint, shell);
       for (int i = 0; i < VP_N; i++)
         if (g.part[i].n && !(gone >> i & 1)) R.inst(&g.part[i], place(i), i == odd ? vec4{.23f, .22f, .21f, 1} : tint, row);
       if (l == 0 && A.guts[k].n && ((gone | o.loose) >> VP_HOOD & 1 || (gone | o.loose) >> VP_TRUNK & 1 || !lampL || !lampR)) R.inst(&A.guts[k], X, tint, row);
