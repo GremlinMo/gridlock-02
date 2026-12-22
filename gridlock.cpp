@@ -1268,9 +1268,11 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
       float sx = k & 1 ? 1 : -1, sy = k & 2 ? 1 : -1, sz = k & 4 ? 1 : -1;
       vec3 A = c + vec3{sx * h.x, sy * q.y, sz * q.z}, B = c + vec3{sx * q.x, sy * h.y, sz * q.z}, C = c + vec3{sx * q.x, sy * q.y, sz * h.z},
            n = norm(vec3{sx, sy, sz});
+      // Each corner is an equilateral triangle. A single UV for all three points gives anisotropic filters a zero-area footprint.
+      float u = r * sqrtf(.5f);
       uint32_t i = vert(A, n, {0, 0});
-      vert(B, n, {0, 0});
-      vert(C, n, {0, 0});
+      vert(B, n, {2 * u, 0});
+      vert(C, n, {u, u * sqrtf(3.f)});
       tri(i, i + 1, i + 2);
     }
   }
@@ -1393,7 +1395,7 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
         st.rough = rg[j].rough;
         vec3 nn = norm(rg[j].c - rg[e ? n - 2 : 1].c);
         uint32_t m = vert(rg[j].c, nn, {0, 0});
-        for (int i = 0; i <= seg; i++) vert(P[j * (seg + 1) + i], nn, {0, 0});
+        for (int i = 0; i <= seg; i++) vert(P[j * (seg + 1) + i], nn, circle(seg, i == seg ? 0 : i) * (1.f / TAU));
         for (int i = 0; i < seg; i++) tri(m, m + 1 + i, m + 2 + i);
       }
     st = keep;
@@ -30194,7 +30196,8 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         int j = e ? n - 1 : 0;
         vec3 nn = norm(s[j].c - s[e ? n - 2 : 1].c), col = c == 2 ? s[j].col * .34f : s[j].col;
         uint32_t k = put(s[j].c - nn * (c == 2 ? .03f : -.004f), nn, {0, 0}, col, s[j].mat);
-        for (int i = 0; i <= seg; i++) put(P[j * w + i], nn, {0, 0}, col, s[j].mat);
+        // Match the tube's .9-wide circumference on its end caps, including the cuffs.
+        for (int i = 0; i <= seg; i++) put(P[j * w + i], nn, t[i] * (.9f / TAU), col, s[j].mat);
         for (int i = 0; i < seg; i++) mb->tri(k, k + 1 + i, k + 2 + i);
       }
   }
