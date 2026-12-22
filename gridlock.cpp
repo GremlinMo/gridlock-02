@@ -386,6 +386,9 @@ void soundStop(void *);
 
 #include <algorithm>
 #include <array>
+#if defined(__SSE2__) && !defined(__FMA__)
+#include <emmintrin.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1188,6 +1191,20 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     out->i.push_back(b);
     out->i.push_back(c);
   }
+  // The same strip of quads joins each pair of neighbouring rings.
+  void grid(uint32_t base, int rows, int seg) {
+    if (rows <= 0 || seg <= 0) return;
+    auto &indices = out->i;
+    const size_t start = indices.size();
+    indices.resize(start + (size_t)rows * seg * 6);
+    uint32_t *p = indices.data() + start;
+    for (int j = 0; j < rows; j++)
+      for (int i = 0; i < seg; i++) {
+        const uint32_t k = base + j * (seg + 1) + i;
+        *p++ = k; *p++ = k + seg + 1; *p++ = k + seg + 2;
+        *p++ = k; *p++ = k + seg + 2; *p++ = k + 1;
+      }
+  }
   // Counter-clockwise quad seen from outside. UVs default to metres measured along the edges.
   void quad(vec3 a, vec3 b, vec3 c, vec3 d) {
     vec3 n = norm(cross(b - a, c - a)), t, w;
@@ -1257,13 +1274,31 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
       tri(i, i + 1, i + 2);
     }
   }
+  // Share the unit circles between limbs. Keep the last sample separate for seams.
+  static vec2 circle(int seg, int i) {
+    struct Circles {
+      vec2 pt[33][33];
+      Circles() {
+        for (int n = 1; n <= 32; n++)
+          for (int j = 0; j <= n; j++) {
+            const float t = TAU * j / n;
+            pt[n][j] = {cosf(t), sinf(t)};
+          }
+      }
+    };
+    static const Circles rings;
+    if (seg > 0 && seg <= 32) return rings.pt[seg][i];
+    const float t = TAU * i / seg;
+    return {cosf(t), sinf(t)};
+  }
   void cyl(vec3 a, vec3 b, float r0, float r1, int seg = 12, bool caps = true) {
     vec3 d = norm(b - a), u = fabsf(d.y) < .9f ? norm(cross(d, vec3{0, 1, 0})) : norm(cross(d, vec3{1, 0, 0})), w = cross(d, u);
     float L = len(b - a), sl = L > 1e-5f ? (r0 - r1) / L : 0;
     uint32_t base = 0;
     for (int i = 0; i <= seg; i++) {
       float t = TAU * i / seg;
-      vec3 n = u * cosf(t) + w * sinf(t);
+      vec2 cs = circle(seg, i);
+      vec3 n = u * cs.x + w * cs.y;
       uint32_t k = vert(a + n * r0, n + d * sl, {t * r0, 0});
       vert(b + n * r1, n + d * sl, {t * r0, L});
       if (!i) base = k;
@@ -1280,9 +1315,9 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
         if (r < 1e-4f) continue;
         uint32_t m = vert(c, n, {0, 0});
         for (int i = 0; i <= seg; i++) {
-          float t = TAU * i / seg;
-          vec3 q = u * cosf(t) + w * sinf(t);
-          vert(c + q * r, n, {cosf(t) * r, sinf(t) * r});
+          vec2 cs = circle(seg, i);
+          vec3 q = u * cs.x + w * cs.y;
+          vert(c + q * r, n, {cs.x * r, cs.y * r});
         }
         for (int i = 0; i < seg; i++) tri(m, m + 1 + i + (e ? 0 : 1), m + 1 + i + (e ? 1 : 0));
       }
@@ -1296,15 +1331,11 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     for (int j = 0; j <= ring; j++)
       for (int i = 0; i <= seg; i++) {
         float a = PI * j / ring - PI / 2, t = TAU * i / seg;
-        vec3 n{cosf(a) * cosf(t), sinf(a), cosf(a) * sinf(t)};
+        vec2 cs = circle(seg, i);
+        vec3 n{cosf(a) * cs.x, sinf(a), cosf(a) * cs.y};
         vert(c + n * r, {n.x / r.x, n.y / r.y, n.z / r.z}, {t * r.x, a * r.y});
       }
-    for (int j = 0; j < ring; j++)
-      for (int i = 0; i < seg; i++) {
-        uint32_t k = base + j * (seg + 1) + i;
-        tri(k, k + seg + 1, k + seg + 2);
-        tri(k, k + seg + 2, k + 1);
-      }
+    grid(base, ring, seg);
   }
   // A leafy crown to look at from afar: three upright pictures of one crossing each other and one lying flat, shaded like a ball. e: half sizes.
   void crown(vec3 c, vec3 e, vec3 col, float turn = 0) {
@@ -1331,7 +1362,8 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     std::vector<vec3> P(n * (seg + 1));
     for (int j = 0; j < n; j++)
       for (int i = 0; i <= seg; i++) {
-        float t = TAU * (i % seg) / seg, c = cosf(t), s = sinf(t);
+        vec2 cs = circle(seg, i == seg ? 0 : i);
+        float c = cs.x, s = cs.y;
         if (pw != 1.f) {
           c = sgn(c) * powf(fabsf(c), pw);
           s = sgn(s) * powf(fabsf(s), pw);
@@ -1343,7 +1375,7 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
       st.mat = rg[j].mat;
       st.rough = rg[j].rough;
       for (int i = 0; i <= seg; i++) {
-        int ip = (i + 1) % seg, im = (i + seg - 1) % seg, jp = std::min(j + 1, n - 1), jm = std::max(j - 1, 0);
+        int ip = i == seg ? 1 : i + 1, im = i ? i - 1 : seg - 1, jp = std::min(j + 1, n - 1), jm = std::max(j - 1, 0);
         vec3 q = P[j * (seg + 1) + i], du = P[j * (seg + 1) + ip] - P[j * (seg + 1) + im], dv = P[jp * (seg + 1) + i] - P[jm * (seg + 1) + i];
         vec3 nn = cross(du, dv);
         vec3 rad = q - rg[j].c;
@@ -1352,12 +1384,7 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
         vert(q, nn, {(float)i / seg, (float)j / std::max(1, n - 1)});
       }
     }
-    for (int j = 0; j + 1 < n; j++)
-      for (int i = 0; i < seg; i++) {
-        uint32_t k = base + j * (seg + 1) + i;
-        tri(k, k + seg + 1, k + seg + 2);
-        tri(k, k + seg + 2, k + 1);
-      }
+    grid(base, n - 1, seg);
     if (caps)
       for (int e = 0; e < 2; e++) {
         int j = e ? n - 1 : 0;
@@ -2549,9 +2576,19 @@ static void brew(const Mesh &m, Cooked &o) {
   for (size_t k = 0; k < nv; k++) {
     const Vtx &a = m.v[k];
     GVtx &g = o.v[k];
-    auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
     g.p = a.p;
+#if defined(__SSE2__) && !defined(__FMA__)
+    // Clamp and truncate all three lanes together. Keep the scalar expression on FMA targets to preserve rounding.
+    __m128 v = _mm_set_ps(0, a.n.z, a.n.y, a.n.x);
+    v = _mm_min_ps(_mm_max_ps(v, _mm_set1_ps(-1)), _mm_set1_ps(1));
+    __m128i packed = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(511)), _mm_set1_ps(512.5f)));
+    packed = _mm_and_si128(_mm_sub_epi32(packed, _mm_set1_epi32(512)), _mm_set1_epi32(1023));
+    g.n = _mm_cvtsi128_si32(packed) | _mm_cvtsi128_si32(_mm_srli_si128(packed, 4)) << 10 |
+          _mm_cvtsi128_si32(_mm_srli_si128(packed, 8)) << 20;
+#else
+    auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
     g.n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
+#endif
     g.uv = a.uv;
     memcpy(g.c, a.c, 4);
     memcpy(g.m, a.m, 4);
@@ -2562,7 +2599,18 @@ static void brew(const Mesh &m, Cooked &o) {
     }
   }
   uint32_t n[FM_N] = {}, at[FM_N] = {};
-  for (size_t t = 0; t < nt; t++) n[FAM[m.v[m.i[t * 3]].m[0]]] += 3;
+  // A whole person is usually one family. Keep runs in submission order for the few exceptions.
+  struct Span { uint32_t first, count, family; };
+  static std::vector<Span> spans;  // reused on the GL thread, like the Cooked output
+  spans.clear();
+  for (size_t t = 0; t < nt;) {
+    const size_t start = t;
+    uint32_t f = FAM[m.v[m.i[t * 3]].m[0]];
+    do { ++t; } while (t < nt && FAM[m.v[m.i[t * 3]].m[0]] == f);
+    uint32_t count = (uint32_t)(t - start) * 3;
+    n[f] += count;
+    spans.push_back({(uint32_t)start * 3, count, f});
+  }
   for (int f = 1; f < FM_N; f++) at[f] = at[f - 1] + n[f - 1];
   o.lo = {lo[0], lo[1], lo[2]};
   o.hi = {hi[0], hi[1], hi[2]};
@@ -2578,11 +2626,9 @@ static void brew(const Mesh &m, Cooked &o) {
       }
       o.ch.push_back(c);
     }
-  for (size_t t = 0; t < nt; t++) {
-    const uint32_t *w = &m.i[t * 3];
-    uint32_t &k = at[FAM[m.v[w[0]].m[0]]];
-    memcpy(&o.i[k], w, 12);
-    k += 3;
+  for (const Span &s : spans) {
+    memcpy(o.i.data() + at[s.family], m.i.data() + s.first, s.count * sizeof(uint32_t));
+    at[s.family] += s.count;
   }
 }
 struct InstV {
@@ -30097,8 +30143,11 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
       }
     return t;
   }
+  static Vtx skinVertex(vec3 p, vec3 nn, vec2 uv, vec3 c, Mat mt) {
+    return {p, nn, uv, {MB::b8(c.x), MB::b8(c.y), MB::b8(c.z), 255}, {mt, mt == M_SKIN ? (uint8_t)140 : (uint8_t)235, 0, 0}};
+  }
   uint32_t put(vec3 p, vec3 nn, vec2 uv, vec3 c, Mat mt) {
-    mb->out->v.push_back({p, nn, uv, {MB::b8(c.x), MB::b8(c.y), MB::b8(c.z), 255}, {mt, mt == M_SKIN ? (uint8_t)140 : (uint8_t)235, 0, 0}});
+    mb->out->v.push_back(skinVertex(p, nn, uv, c, mt));
     return (uint32_t)mb->out->v.size() - 1;
   }
   void tube(const Sec *s, int n_, int seg, int c0 = 1, int c1 = 1) {  // caps: 0 open, 1 flat, 2 hollow and dark like a sleeve end
@@ -30124,21 +30173,22 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
       }
     }
     uint32_t base = (uint32_t)mb->out->v.size();
-    for (int j = 0; j < n; j++)
+    for (int j = 0; j < n; j++) {
+      const int jp = std::min(j + 1, n - 1), jm = std::max(j - 1, 0);
+      const vec3 *row = P + j * w;
+      Vtx v = skinVertex({}, {}, {0, .35f * j}, s[j].col, s[j].mat);
+      // The seam at i == seg is a duplicate of the first point.
       for (int i = 0; i <= seg; i++) {
-        int jp = std::min(j + 1, n - 1), jm = std::max(j - 1, 0);
-        vec3 q = P[j * w + i], nn = cross(P[j * w + (i + 1) % seg] - P[j * w + (i + seg - 1) % seg], P[jp * w + i] - P[jm * w + i]), rad = q - s[j].c;
+        vec3 q = row[i], nn = cross(row[i == seg ? 1 : i + 1] - row[i ? i - 1 : seg - 1], P[jp * w + i] - P[jm * w + i]), rad = q - s[j].c;
         if (dot(nn, nn) < 1e-16f) nn = rad;
         if (dot(nn, rad) < 0) nn = -nn;
-        N[j * w + i] = nn = norm(nn);
-        put(q, nn, {.9f * i / seg, .35f * j}, s[j].col, s[j].mat);
+        v.p = q;
+        v.n = N[j * w + i] = norm(nn);
+        v.uv.x = .9f * i / seg;
+        mb->out->v.push_back(v);
       }
-    for (int j = 0; j + 1 < n; j++)
-      for (int i = 0; i < seg; i++) {
-        uint32_t k = base + j * w + i;
-        mb->tri(k, k + w, k + w + 1);
-        mb->tri(k, k + w + 1, k + 1);
-      }
+    }
+    mb->grid(base, n - 1, seg);
     for (int e = 0; e < 2; e++)
       if (int c = e ? c1 : c0) {
         int j = e ? n - 1 : 0;
