@@ -14599,8 +14599,12 @@ struct Kit {
   void keepHalf(bool north) {
     for (Mesh *q : {&mesh, &glass}) {
       std::vector<uint32_t> idx, map(q->v.size(), ~0u);
+      // A building owns ranges in both index arrays and in the collision
+      // list. Move the ends of those ranges with the triangles we keep.
+      std::vector<uint32_t> offsets(q->i.size() / 3 + 1);
       std::vector<Vtx> v;
       for (size_t i = 0; i + 2 < q->i.size(); i += 3) {
+        offsets[i / 3] = (uint32_t)idx.size();
         float z = (q->v[q->i[i]].p.z + q->v[q->i[i + 1]].p.z + q->v[q->i[i + 2]].p.z) / 3;
         if ((z < 0) != north || (fabsf(q->v[q->i[i]].p.x) > 74.7f && fabsf(q->v[q->i[i]].p.x) < 75.35f &&
                                  fabsf(q->v[q->i[i]].p.x - q->v[q->i[i + 1]].p.x) + fabsf(q->v[q->i[i]].p.x - q->v[q->i[i + 2]].p.x) < .01f &&
@@ -14615,10 +14619,24 @@ struct Kit {
           idx.push_back(map[a]);
         }
       }
+      offsets.back() = (uint32_t)idx.size();
+      for (Part &p : parts) {
+        size_t &first = q == &mesh ? p.i0 : p.g0;
+        size_t &last = q == &mesh ? p.i1 : p.g1;
+        first = offsets[first / 3];
+        last = offsets[last / 3];
+      }
       q->v = std::move(v);
       q->i = std::move(idx);
     }
     auto drop = [&](auto &v, auto z) { v.erase(std::remove_if(v.begin(), v.end(), [&](const auto &e) { return (z(e) < 0) != north; }), v.end()); };
+    std::vector<int> kept(sol.size() + 1);
+    for (size_t i = 0; i < sol.size(); i++) kept[i + 1] = kept[i] + ((sol[i].cz < 0) == north);
+    for (Part &p : parts) {
+      p.s0 = kept[p.s0];
+      p.s1 = kept[p.s1];
+    }
+    parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Part &p) { return p.s0 == p.s1; }), parts.end());
     drop(sol, [](const Solid &s) { return s.cz; });
     drop(rails, [](const Rail &r) { return (r.p[0].z + r.p.back().z) * .5f; });
     drop(emit, [](const Emitter &e) { return e.p.z; });
