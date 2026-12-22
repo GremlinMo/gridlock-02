@@ -35599,6 +35599,8 @@ struct CarBuild {
     MB m(&o.part[VP_HOOD]);
     m.st = S(0xffffff, M_SIGN, .10f);
     const vec4 c = CarSigns::carbon;
+    const float T = .041f;
+    const int N = (int)(sh.uOf(1.8f) / T) + 1;
     auto put = [&](int nu, int nv, const std::function<vec3(float, float, vec3 &)> &f, const std::function<bool(float, float)> &ok, int sub) {
       for (int j = 0; j < nv; j++)
         for (int i = 0; i < nu; i++)
@@ -35613,13 +35615,20 @@ struct CarBuild {
                 in_ &= ok(x[q], y[q]);
               }
               if (!in_) continue;
+              // The weave clamps to the upper edge of the tub. Keep the last
+              // partial row, dropping each triangle whose vertical edge vanished.
+              const float w = .60f + y[0] * T * .75f;
+              const bool left = sub == 1 || w < sh.wTop((x[0] - N) * T);
+              const bool right = sub == 1 || w < sh.wTop((x[1] - N) * T);
+              if (!left && !right) continue;
               for (int q = 0; q < 4; q++) {
+                if ((q == 1 && !right) || (q == 3 && !left)) continue;
                 vec3 n;
                 const vec3 p = f(x[q], y[q], n);
                 v[q] = m.vert(p, n, {lerp(c.x, c.z, x[q] - i), lerp(c.y, c.w, y[q] - j)});
               }
-              m.tri(v[0], v[1], v[2]);
-              m.tri(v[0], v[2], v[3]);
+              if (right) m.tri(v[0], v[1], v[2]);
+              if (left) m.tri(v[0], v[2], v[3]);
             }
     };
     const auto s_ = hoodF_;
@@ -35631,8 +35640,6 @@ struct CarBuild {
           return s_(a, b) + n * .0007f;
         },
         [](float, float) { return true; }, 1);
-    const float T = .041f;
-    const int N = (int)(sh.uOf(1.8f) / T) + 1;
     put(2 * N, 12,
         [&](float x, float y, vec3 &n) {
           const float u = (x - N) * T, w = std::min(sh.wTop(u), .60f + y * T * .75f);
@@ -35836,48 +35843,82 @@ struct CarBuild {
       const vec3 X{1, 0, 0};
       const vec3 a = nose3(.672f, .632f), b = nose3(.552f, .604f), d_ = nose3(.735f, .590f);
       o.head = {b.x, .63f, .60f};
-      const vec3 ax1 = norm(vec3{1, .30f, .12f}), p1 = nose3(.655f, .642f) - X * .036f, p2 = nose3(.548f, .592f) - X * .022f, p3 = nose3(.668f, .601f) - X * .034f;
-      pair(o.part[VP_LAMP_L], o.part[VP_LAMP_R], [&](Pen &k) {
-        if (hero) {
-          // one eye with its halo up and outwards, half a mirror under it, a small round lamp towards the grille
-          k.m.st = S(0x101113, M_PLAIN, .30f);
-          k.turn(p1, ax1, {{.054f, -.050f}, {.053f, -.014f}, {.050f, -.004f}, {.0465f, -.002f}, {.0440f, -.010f}}, 40);
-          k.m.st = S(0xe9eef2, M_PLAIN, .10f);  // a frosted tube
-          k.turn(p1, ax1, {{.0445f, -.006f}, {.0440f, .0005f}, {.0415f, .0030f}, {.0390f, .0005f}, {.0385f, -.006f}}, 44);
-          projector(k, p1 - ax1 * .004f, .0265f, ax1);
-          k.m.st = S(0xb0b5b9, M_PLAIN, .32f);
-          static const vec2 q[] = {{.049f, -.006f}, {.0475f, -.0025f}, {.0445f, -.003f}, {.034f, -.017f}, {.018f, -.028f}, {.003f, -.033f}};
-          for (int i = 0; i < 20; i++)
-            for (int e = 0; e < 5; e++) {  // facets, each flat in itself
-              auto at_ = [&](int i_, vec2 v) {
-                const float an = PI * i_ / 20;
-                return p3 + vec3{v.y, -.80f * v.x * sinf(an), v.x * cosf(an)};
-              };
-              k.m.quad(at_(i, q[e]), at_(i + 1, q[e]), at_(i + 1, q[e + 1]), at_(i, q[e + 1]));
-            }
-          k.m.st = S(0x0d0e10, M_PLAIN, .35f);
-          k.m.box(p3 + vec3{-.019f, .0012f, 0}, {.017f, .0014f, .050f});
-          k.turn(p2, ax1, {{.036f, -.034f}, {.0345f, -.004f}, {.032f, -.001f}}, 32);
-          bowl(k, p2, .0285f, .024f, ax1, S(0xb0b5b9, M_PLAIN, .32f));
-          k.m.st = S(0xf0ece0, M_PLAIN, .08f);
-          k.m.ball(p2 - ax1 * .010f, {.0095f, .0095f, .0095f}, 14, 9);
-        } else {
+      if (hero) {
+        // Sections from the Blender tooling in mm. Each lamp sits between the sloping cover and the back of the cutout.
+        const vec3 ax = norm(vec3{1, .22f, .33f}), rim = norm(cross(ax, vec3{0, 1, 0})), down = cross(ax, rim);
+        const vec3 eye{2.002f, .637f, .663f}, pilot{2.103f, .591f, .526f}, beam = eye + down * .042f - ax * .004f;
+        const float e = .00089f, p = .00086f, h = .000706f;
+        auto turn = [&](Pen &k, vec3 center, float scale, Tab profile, int steps) {
+          for (vec2 &v : profile) v = v * scale;
+          k.turn(center, ax, profile, steps);
+        };
+        pair(o.part[VP_LAMP_L], o.part[VP_LAMP_R], [&](Pen &k) {
+          MB &m = k.m;
+          const Finish black = S(0x101316, M_PLAIN, .24f), silver = S(0xe4edf4, M_METAL, .10f, 0, .82f);
+          // Machined barrel, two polished shoulders, frosted tube, lens seal and convex blue glass.
+          m.st = black;
+          turn(k, eye, e, {{57, -53}, {56, -21}, {55, -18}, {52, -11}, {48, -10}}, 32);
+          m.st = silver;
+          turn(k, eye, e, {{48, -10}, {46, -6}, {44, -5}}, 32);
+          turn(k, eye, e, {{40, -5}, {37, -10}}, 32);
+          m.st = S(0xe1e7e9, M_PLAIN, .16f);
+          turn(k, eye, e, {{44, -5}, {42, -3}, {40, -5}}, 32);
+          m.st = black;
+          turn(k, eye, e, {{37, -10}, {34, -9}, {33, -6}}, 32);
+          m.st = S(0x748997, M_METAL, .09f, 0, .96f);
+          turn(k, eye, e, {{33, -6}, {31.5f, -4.7f}}, 32);
+          m.st = S(0x1d2b3c, M_METAL, .055f, 0, .61f);
+          turn(k, eye, e, {{31.5f, -4.7f}, {26, .5f}, {15, 5.1f}, {.1f, 7.3f}}, 32);
+          // Alternating radial cuts in the two reflectors. Keep the faces separate to catch individual highlights.
+          auto reflector = [&](vec3 center, float scale, const Tab &profile, int n, float arc, float sy) {
+            auto at_ = [&](int i, vec2 v) {
+              float angle = arc * i / n;
+              float cut = v.x < .90f * profile.front().x ? v.x * (i & 1 ? .085f : -.085f) : 0;
+              return center + (ax * (v.y + cut) + (rim * cosf(angle) + down * (sy * sinf(angle))) * v.x) * scale;
+            };
+            m.st = silver;
+            for (int i = 0; i < n; i++)
+              for (size_t j = 1; j < profile.size(); j++) {
+                vec2 a_ = profile[j - 1], b_ = profile[j];
+                m.quad(at_(i, a_), at_(i + 1, a_), at_(i + 1, b_), at_(i, b_));
+              }
+          };
+          reflector(beam, h, {{73, -13}, {71, -8}, {67, -8.5f}, {48, -30}, {25, -47}, {4, -55}}, 20, PI, .75f);
+          m.st = black;
+          vec3 shutter = beam - ax * .023f;
+          k.bar(shutter - rim * .052f, shutter + rim * .052f, .018f, .0011f, -down);
+          turn(k, pilot, p, {{39, -44}, {37, -8}}, 20);
+          m.st = silver;
+          turn(k, pilot, p, {{37, -8}, {33, -6}, {31, -9}}, 20);
+          reflector(pilot, p, {{31, -9}, {24, -21}, {10, -30}}, 20, TAU, 1);
+          const vec3 bulb = beam + down * (17 * h);
+          turn(k, pilot, p, {{11, -32}, {10, -19}, {9, -17}}, 12);
+          turn(k, bulb, h, {{9, -53}, {8, -35}}, 12);
+          m.st = S(0xfff1d4, M_PLAIN, .10f);
+          turn(k, pilot, p, {{9, -17}, {8, -15}, {5, -14}}, 12);
+          turn(k, bulb, h, {{8, -35}, {5, -32}, {.1f, -31}}, 12);
+          m.st = S(0x546170, M_METAL, .12f, 0, .93f);
+          turn(k, pilot, p, {{5, -14}, {3.8f, -12.1f}, {.1f, -11.9f}}, 12);
+        });
+        // The bulbs follow the lens curvature and light up with the car, one damage slot per side.
+        pair(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], [&](Pen &k) {
+          k.m.st = S(0xeaf2ff, M_GLOW, .5f, .75f);
+          turn(k, eye, e, {{30, -.85f}, {26, 2.6f}, {15, 7.1f}, {.1f, 9.3f}}, 24);
+          k.m.st = S(0xdfeaff, M_GLOW, .5f, .45f);
+          turn(k, eye, e, {{44.45f, -3.85f}, {42, -1.7f}, {39.55f, -3.85f}}, 32);
+          k.m.st = S(0xfff0d8, M_GLOW, .5f, .5f);
+          turn(k, pilot, p, {{16, -9}, {10, -6}, {.1f, -5}}, 16);
+        });
+      } else {
+        pair(o.part[VP_LAMP_L], o.part[VP_LAMP_R], [&](Pen &k) {
           bowl(k, a - X * .066f, .056f, .050f);
           bowl(k, b - X * .052f, .041f, .040f);
           k.m.st = S(0xd9760f, M_PLAIN, .12f);
           k.m.ball(d_ - X * .060f, {.014f, .013f, .013f}, 10, 6);
-        }
-      });
-      if (!hero) inside(o.part[VP_LAMP_L], o.part[VP_LAMP_R], shrunk(lamp, .010f), -.090f, S(0xa9aeb1, M_PLAIN, .40f), .0035f, .022f);
-      if (hero) {
-        glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], p1 + ax1 * .0155f, .020f, 0xeaf2ff, .75f, ax1);
-        glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], p2 + ax1 * .001f, .020f, 0xfff0d8, .5f, ax1);
-        pair(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], [&](Pen &k) {
-          k.m.st = S(0xdfeaff, M_GLOW, .5f, .45f);
-          k.turn(p1 + ax1 * .0034f, ax1, {{.0442f, -.001f}, {.0415f, .0006f}, {.0388f, -.001f}}, 44);
         });
-      } else
+        inside(o.part[VP_LAMP_L], o.part[VP_LAMP_R], shrunk(lamp, .010f), -.090f, S(0xa9aeb1, M_PLAIN, .40f), .0035f, .022f);
         for (const vec3 &p : {a - X * .068f, b - X * .054f}) glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], p, .040f, 0xfff3dc, .75f);
+      }
     } else {
       o.head = {2.02f, .63f, .60f};
       const Zone in_ = shrunk(lamp, .03f);
@@ -36141,7 +36182,8 @@ struct CarBuild {
     // --- lids ---
     bonnet(1.900f, .905f, .130f, nullptr, paint);
     const float ur = sh.L - bz(.705f, .95f).x;
-    deck(sh.lip(ur, sh.over(ur)).x, -1.955f, .050f, &gate, paint);
+    const Zone recessed = less(gate, plateR);
+    deck(sh.lip(ur, sh.over(ur)).x, -1.955f, .050f, &recessed, paint);
     seams.push_back(gate);
     restOfBody(paint);
     // --- the cabin ---
