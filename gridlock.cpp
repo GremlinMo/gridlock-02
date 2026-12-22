@@ -2453,7 +2453,6 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
   }
   if (!lod || nt < 60) return o;
   auto lev = partLevels(m);
-  const std::vector<uint32_t> full = o.i;
   o.i.reserve(nt * 6);
   auto near_ = [&](uint32_t a, uint32_t b) {  // two house fronts share a corner but not their windows: there the texture coordinates have to agree too
     const uint8_t k = m.v[a].m[0];
@@ -2462,22 +2461,22 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
     const float t = k == M_SCREEN ? .01f : .8f;
     return fabsf(d.x) < t && fabsf(d.y) < t && abs(m.v[a].c[0] - m.v[b].c[0]) + abs(m.v[a].c[1] - m.v[b].c[1]) + abs(m.v[a].c[2] - m.v[b].c[2]) < 12;
   };
+  std::vector<uint32_t> tag(m.v.size());
+  for (size_t i = 0; i < tag.size(); i++) {
+    const Vtx &v = m.v[i];
+    tag[i] = (uint32_t)(lrintf(v.n.x * 1.4f) + 1) | (uint32_t)(lrintf(v.n.y * 1.4f) + 1) << 2 | (uint32_t)(lrintf(v.n.z * 1.4f) + 1) << 4 |
+             (uint32_t)v.m[0] << 6 | (uint32_t)(v.c[0] >> 6) << 14 | (uint32_t)(v.c[1] >> 6) << 16 | (uint32_t)(v.c[2] >> 6) << 18 |
+             (uint32_t)(v.m[2] >> 5) << 20;
+  }
   for (int l = 1; l < LODS; l++) {  // merge points of one material that face the same way and share a cell of this level's size
     auto cl = cellsOf(m, 1 / LOD_SIZE[l]);
-    std::vector<uint32_t> tag(m.v.size());
-    for (size_t i = 0; i < tag.size(); i++) {
-      const Vtx &v = m.v[i];
-      tag[i] = (uint32_t)(lrintf(v.n.x * 1.4f) + 1) | (uint32_t)(lrintf(v.n.y * 1.4f) + 1) << 2 | (uint32_t)(lrintf(v.n.z * 1.4f) + 1) << 4 |
-               (uint32_t)v.m[0] << 6 | (uint32_t)(v.c[0] >> 6) << 14 | (uint32_t)(v.c[1] >> 6) << 16 | (uint32_t)(v.c[2] >> 6) << 18 |
-               (uint32_t)(v.m[2] >> 5) << 20;
-    }
     auto rep = firstOf((uint32_t)m.v.size(), [&](uint32_t i) { return cl[i].mix() ^ tag[i] * 40503u; },
                        [&](uint32_t a, uint32_t b) { return tag[a] == tag[b] && cl[a] == cl[b] && near_(a, b); });
     for (auto &c : o.ch) {
       uint32_t f = (uint32_t)o.i.size();
       for (uint32_t k = c.first[0], e = k + c.n[0]; k < e; k += 3) {
         if (lev[(uint32_t)key[k / 3]] < l) continue;
-        uint32_t q[3] = {full[k], full[k + 1], full[k + 2]};
+        uint32_t q[3] = {o.i[k], o.i[k + 1], o.i[k + 2]};  // the full-detail prefix stays put as coarser indices are appended
         if (c.fam != FM_CUT)
           for (uint32_t &i : q) i = rep[i];
         else if (l > 1 && m.v[q[0]].m[0] == M_LEAF && (uint32_t)key[k / 3] / 2 * 2654435761u >> 24 > (l == 2 ? 190u : 130u))
@@ -28539,6 +28538,7 @@ struct Tile {
   Kit *kit = nullptr;
   Cooked cm, cg;
   int sol0 = 0, nsol = 0, rail0 = 0, nrail = 0, prop0 = 0, nprop = 0;
+  std::vector<int> solidCells;  // collision cells to unlink once each on drop, even if a solid has since changed shape
   std::vector<Emitter> emit;
   std::vector<Light> lights;
   vec4 fountain{0, 0, 0, 0};
@@ -28919,7 +28919,13 @@ struct World {
       vec2 r = s.reach();
       int a0 = cx(s.cx - r.x - PAD), a1 = cx(s.cx + r.x + PAD), b0 = cz(s.cz - r.y - PAD), b1 = cz(s.cz + r.y + PAD);
       for (int b = b0; b <= b1; b++)
-        for (int a = a0; a <= a1; a++) cell[b * GX + a].push_back(t.sol0 + i);
+        for (int a = a0; a <= a1; a++) {
+          const int id = b * GX + a;
+          auto &c = cell[id];
+          // A whole tile is inserted together. Its first entry in this cell follows another tile, or starts an empty list.
+          if (c.empty() || c.back() < t.sol0 || c.back() >= t.sol0 + t.nsol) t.solidCells.push_back(id);
+          c.push_back(t.sol0 + i);
+        }
     }
     for (int i = 0; i < t.nrail; i++) {
       Rail &r = rails[t.rail0 + i] = k.rails[i];
@@ -28965,16 +28971,11 @@ struct World {
     eachCellOf(r, rcell, f);
   }
   void drop(Tile &t) {
-    for (int i = t.sol0; i < t.sol0 + t.nsol; i++) {
-      Solid &s = sol[i];
-      vec2 r = s.reach();
-      int a0 = cx(s.cx - r.x - PAD), a1 = cx(s.cx + r.x + PAD), b0 = cz(s.cz - r.y - PAD), b1 = cz(s.cz + r.y + PAD);
-      for (int b = b0; b <= b1; b++)
-        for (int a = a0; a <= a1; a++) {
-          auto &c = cell[b * GX + a];
-          c.erase(std::remove_if(c.begin(), c.end(), [&](int q) { return q >= t.sol0 && q < t.sol0 + t.nsol; }), c.end());
-        }
+    for (int id : t.solidCells) {
+      auto &c = cell[id];
+      c.erase(std::remove_if(c.begin(), c.end(), [&](int q) { return q >= t.sol0 && q < t.sol0 + t.nsol; }), c.end());
     }
+    t.solidCells.clear();
     for (int i = t.rail0; i < t.rail0 + t.nrail; i++) {
       eachCell(rails[i], [&](std::vector<int> &c) { c.erase(std::remove(c.begin(), c.end(), i), c.end()); });
       rails[i] = Rail();
@@ -29084,14 +29085,20 @@ struct World {
     for (int i = 0; i < workers; i++) pool.emplace_back([this] { run(); });
   }
   // Keeps the right tiles loaded around p; v lets it look ahead. Call once per frame. With block set it finishes everything in range before returning.
-  void stream(vec3 p, vec3 v, bool block = false) {
+  void stream(vec3 p, vec3 v, bool block = false, const vec3 *afterCut = nullptr) {
+    // At a title cut, skip distant tiles which would fade straight back out before the shot has settled.
+    auto wanted = [&](const Tile &t) { return t.d < NEAR_R && (!afterCut || t.dist(*afterCut) <= DROP_R); };
+    std::vector<Tile *> want, ready;
+    const vec3 q = p + v * 1.6f;
+    const bool ahead = p.x != q.x || p.z != q.z;
     for (;;) {
-      std::vector<Tile *> want;
+      want.clear();
+      ready.clear();
       int busy = 0;
-      vec3 q = p + v * 1.6f;
       for (auto &t : tile) {
         if (t->kind == TK_WATER) continue;
-        t->d = std::min(t->dist(p), t->dist(q));
+        t->d = t->dist(p);
+        if (ahead) t->d = std::min(t->d, t->dist(q));
         int s = t->state;
         if (s == Tile::QUEUED) busy++;
         if (s == Tile::LIVE) {
@@ -29102,24 +29109,23 @@ struct World {
           }
           if (out && (block || gTime - t->swap >= SWAP)) drop(*t);
         }
-        if (s == Tile::EMPTY && t->d < NEAR_R) want.push_back(t.get());
-        if (s == Tile::BUILT || (s == Tile::QUEUED && t->d < 1)) {
-        }
+        if (s == Tile::EMPTY && wanted(*t)) want.push_back(t.get());
       }
-      std::sort(want.begin(), want.end(), [](Tile *a, Tile *b) { return a->d < b->d; });
-      {
-        std::lock_guard<std::mutex> l(mx);
-        for (Tile *t : want) {
-          if (!block && busy >= workers + 1) break;
-          t->state = Tile::QUEUED;
-          jobs.push_back(t);
-          busy++;
+      const int count = block ? (int)want.size() : std::min((int)want.size(), workers + 1 - busy);
+      if (count > 0) {
+        std::sort(want.begin(), want.end(), [](Tile *a, Tile *b) { return a->d < b->d; });
+        {
+          std::lock_guard<std::mutex> l(mx);
+          for (int i = 0; i < count; i++) {
+            want[i]->state = Tile::QUEUED;
+            jobs.push_back(want[i]);
+          }
         }
+        if (count == 1) cv.notify_one();
+        else cv.notify_all();
       }
-      cv.notify_all();
       int done = 0;
       bool gap = false;
-      std::vector<Tile *> ready;
       for (auto &t : tile)
         if (t->state == Tile::BUILT) ready.push_back(t.get());
       std::sort(ready.begin(), ready.end(), [](Tile *a, Tile *b) { return a->d < b->d; });
@@ -29130,7 +29136,7 @@ struct World {
         done++;
       }
       for (auto &t : tile)
-        if (t->state != Tile::LIVE && t->kind != TK_WATER) gap |= block ? t->d < NEAR_R : t->d < 1;
+        if (t->state != Tile::LIVE && t->kind != TK_WATER) gap |= block ? wanted(*t) : t->d < 1;
       if (!gap) return;
       std::this_thread::sleep_for(std::chrono::milliseconds(1));  // the ground under the player must exist before the next step
     }
@@ -73678,25 +73684,34 @@ struct Front {
   View fly(float dt) {
     const auto &L = legs();
     legT += dt;
-    if (leg < 0 || legT >= L[leg].len) {
+    const bool cut = leg < 0 || legT >= L[leg].len;
+    if (cut) {
       leg = (leg + 1) % (int)L.size();
       legT = 0;
-      const Leg &l = L[leg];
-      focus = {(l.e0.x + l.a0.x) * .5f, 0, (l.e0.z + l.a0.z) * .5f};
-      gEnv.hour = l.hour;
-      W.stream(focus, {0, 0, 0}, true);
     }
     const Leg &l = L[leg];
-    float u = legT / l.len, w = u + .06f * sinf(u * TAU);
+    auto ease = [&](float time) {
+      const float u = time / l.len;
+      return u + .06f * sinf(u * TAU);
+    };
+    auto ahead = [](vec3 eye, vec3 at) {
+      vec3 d = flat(at - eye);
+      return flat(eye) + norm(d) * std::min(70.f, len(d) * .5f);
+    };
+    const float w = ease(legT);
     View v;
     v.eye = lerp(l.e0, l.e1, w);
     v.at = lerp(l.a0, l.a1, w) + vec3{0, 1.2f * sinf(t * .5f), 0};
     v.fov = l.fov;
     v.roll = .012f * sinf(t * .37f);
     v.fade = sat(legT * 1.5f) * sat((l.len - legT) * 1.8f);
-    vec3 d = norm(flat(v.at - v.eye));
-    focus = flat(v.eye) + d * std::min(70.f, len(flat(v.at - v.eye)) * .5f);
+    focus = ahead(v.eye, v.at);
     gEnv.hour = l.hour;
+    if (cut) {
+      const float next = ease(World::SWAP);
+      const vec3 after = ahead(lerp(l.e0, l.e1, next), lerp(l.a0, l.a1, next));
+      W.stream(flat((v.eye + v.at) * .5f), {}, true, &after);
+    }
     return v;
   }
   void leave() {
