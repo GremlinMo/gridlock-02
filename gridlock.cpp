@@ -2521,33 +2521,67 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
 }
 // The short form of cook() for the mesh of all that moves, which is made anew for every picture: one part per family, a single level, one box around
 // everything, and the memory is kept.
-static void brew(const Mesh &m, Cooked &o) {
+// Only these prefixes are live. The indices may refer directly to the input until commit() uploads them.
+struct MeshUpload {
+  size_t nv, ni;
+  const uint32_t *indices;
+};
+static MeshUpload brew(const Mesh &m, Cooked &o) {
   static const std::array<uint8_t, 256> FAM = [] {
     std::array<uint8_t, 256> t;
     for (int i = 0; i < 256; i++) t[i] = famOf((uint8_t)i);
     return t;
   }();
   const size_t nv = m.v.size(), nt = m.i.size() / 3;
-  o.v.resize(nv);
-  o.i.resize(nt * 3);
+  // Driver meshes and the whole crowd share this scratch space. Keep the larger size to avoid zeroing it after each small upload.
+  if (o.v.size() < nv) o.v.resize(nv);
   o.ch.clear();
+  static std::vector<uint8_t> family;
+  if (family.size() < nv) family.resize(nv);
+  bool baseOnly = true;
   float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-  for (size_t k = 0; k < nv; k++) {
+  size_t k = 0;
+#if defined(__SSE2__) && !defined(__FMA__)
+  // Pack four normals together. Keep the scalar path on FMA targets to preserve rounding.
+  static_assert(offsetof(Vtx, n) == 12 && offsetof(Vtx, uv) == 24 && offsetof(GVtx, uv) == 16 && sizeof(Vtx) == 40 && sizeof(GVtx) == 32);
+  __m128 lower = _mm_set1_ps(1e9f), upper = _mm_set1_ps(-1e9f);
+  auto quantize = [](__m128 v) {
+    v = _mm_min_ps(_mm_max_ps(v, _mm_set1_ps(-1)), _mm_set1_ps(1));
+    const __m128i i = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(511)), _mm_set1_ps(512.5f)));
+    return _mm_and_si128(_mm_sub_epi32(i, _mm_set1_epi32(512)), _mm_set1_epi32(1023));
+  };
+  for (; k + 4 <= nv; k += 4) {
+    __m128 ns[4];
+    for (int j = 0; j < 4; j++) memcpy(&ns[j], (const char *)&m.v[k + j] + offsetof(Vtx, n), sizeof(__m128));
+    _MM_TRANSPOSE4_PS(ns[0], ns[1], ns[2], ns[3]);  // x, y, z and the unused first UV coordinate
+    const __m128i n = _mm_or_si128(quantize(ns[0]), _mm_or_si128(_mm_slli_epi32(quantize(ns[1]), 10), _mm_slli_epi32(quantize(ns[2]), 20)));
+    uint32_t normals[4];
+    memcpy(normals, &n, sizeof normals);
+    for (int j = 0; j < 4; j++) {
+      const Vtx &a = m.v[k + j];
+      GVtx &g = o.v[k + j];
+      __m128 p;
+      memcpy(&p, &a, sizeof p);
+      lower = _mm_min_ps(p, lower);  // previous value wins on a tie, as with std::min and std::max
+      upper = _mm_max_ps(p, upper);
+      family[k + j] = FAM[a.m[0]];
+      baseOnly &= family[k + j] == FM_BASE;
+      g.p = a.p;
+      g.n = normals[j];
+      memcpy((char *)&g + offsetof(GVtx, uv), (const char *)&a + offsetof(Vtx, uv), 16);
+    }
+  }
+  memcpy(lo, &lower, sizeof lo);
+  memcpy(hi, &upper, sizeof hi);
+#endif
+  for (; k < nv; k++) {
     const Vtx &a = m.v[k];
     GVtx &g = o.v[k];
+    family[k] = FAM[a.m[0]];
+    baseOnly &= family[k] == FM_BASE;
     g.p = a.p;
-#if defined(__SSE2__) && !defined(__FMA__)
-    // Clamp and truncate all three lanes together. Keep the scalar expression on FMA targets to preserve rounding.
-    __m128 v = _mm_set_ps(0, a.n.z, a.n.y, a.n.x);
-    v = _mm_min_ps(_mm_max_ps(v, _mm_set1_ps(-1)), _mm_set1_ps(1));
-    __m128i packed = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(511)), _mm_set1_ps(512.5f)));
-    packed = _mm_and_si128(_mm_sub_epi32(packed, _mm_set1_epi32(512)), _mm_set1_epi32(1023));
-    g.n = _mm_cvtsi128_si32(packed) | _mm_cvtsi128_si32(_mm_srli_si128(packed, 4)) << 10 |
-          _mm_cvtsi128_si32(_mm_srli_si128(packed, 8)) << 20;
-#else
     auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
     g.n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
-#endif
     g.uv = a.uv;
     memcpy(g.c, a.c, 4);
     memcpy(g.m, a.m, 4);
@@ -2558,18 +2592,23 @@ static void brew(const Mesh &m, Cooked &o) {
     }
   }
   uint32_t n[FM_N] = {}, at[FM_N] = {};
-  // A whole person is usually one family. Keep runs in submission order for the few exceptions.
+  // Plain crowds need no index scan. For mixed meshes only the first vertex of each triangle selects its family.
   struct Span { uint32_t first, count, family; };
   static std::vector<Span> spans;  // reused on the GL thread, like the Cooked output
   spans.clear();
-  for (size_t t = 0; t < nt;) {
-    const size_t start = t;
-    uint32_t f = FAM[m.v[m.i[t * 3]].m[0]];
-    do { ++t; } while (t < nt && FAM[m.v[m.i[t * 3]].m[0]] == f);
-    uint32_t count = (uint32_t)(t - start) * 3;
-    n[f] += count;
-    spans.push_back({(uint32_t)start * 3, count, f});
-  }
+  bool ordered = true;
+  if (baseOnly)
+    n[FM_BASE] = (uint32_t)nt * 3;
+  else
+    for (size_t t = 0; t < nt;) {
+      const size_t start = t;
+      uint32_t f = family[m.i[t * 3]];
+      do { ++t; } while (t < nt && family[m.i[t * 3]] == f);
+      uint32_t count = (uint32_t)(t - start) * 3;
+      n[f] += count;
+      if (!spans.empty() && spans.back().family > f) ordered = false;
+      spans.push_back({(uint32_t)start * 3, count, f});
+    }
   for (int f = 1; f < FM_N; f++) at[f] = at[f - 1] + n[f - 1];
   o.lo = {lo[0], lo[1], lo[2]};
   o.hi = {hi[0], hi[1], hi[2]};
@@ -2585,10 +2624,13 @@ static void brew(const Mesh &m, Cooked &o) {
       }
       o.ch.push_back(c);
     }
+  if (ordered) return {nv, nt * 3, m.i.data()};  // avoid copying indices that already have the required order
+  if (o.i.size() < nt * 3) o.i.resize(nt * 3);
   for (const Span &s : spans) {
     memcpy(o.i.data() + at[s.family], m.i.data() + s.first, s.count * sizeof(uint32_t));
     at[s.family] += s.count;
   }
+  return {nv, nt * 3, o.i.data()};
 }
 struct InstV {
   float m[12];
@@ -2614,7 +2656,7 @@ struct GpuMesh {
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, c));
     glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, m));
   }
-  void commit(const Cooked &m, bool dyn = false) {  // GL thread only
+  void commit(const Cooked &m, const MeshUpload *stream = nullptr) {  // GL thread only
     if (!vb) {
       glGenBuffers(1, &vb);
       glGenBuffers(1, &ib);
@@ -2622,21 +2664,21 @@ struct GpuMesh {
     }
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vb);
-    GLenum use = dyn ? GL_STREAM_DRAW : GL_STATIC_DRAW;
+    GLenum use = stream ? GL_STREAM_DRAW : GL_STATIC_DRAW;
     ch = m.ch;
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
-    glBufferData(GL_ARRAY_BUFFER, m.v.size() * sizeof(GVtx), m.v.data(), use);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, m.i.size() * 4, m.i.data(), use);
+    glBufferData(GL_ARRAY_BUFFER, (stream ? stream->nv : m.v.size()) * sizeof(GVtx), m.v.data(), use);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (stream ? stream->ni : m.i.size()) * sizeof(uint32_t), stream ? stream->indices : m.i.data(), use);
     n = 0;
     for (auto &q : ch) n += (GLsizei)q.n[0];
   }
   void upload(const Mesh &m, bool dyn = false) {
     if (!dyn) return commit(cook(m, 0));
     static Cooked o;
-    brew(m, o);
-    commit(o, true);
+    const MeshUpload stream = brew(m, o);
+    commit(o, &stream);
   }  // small things that move or repeat; tiles are cooked with a grain
   void free() {
     if (vb) {
