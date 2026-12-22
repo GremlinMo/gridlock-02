@@ -36,17 +36,33 @@ clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lc
 
 Press **F11** to toggle full screen. Movement uses physical key positions, so WASD works as ZQSD on a French keyboard.
 
+For optional HDR10 output, install `libvulkan-dev` and add `-DGRIDLOCK_VULKAN_HDR -lvulkan` at the end of the build command. Enable HDR in your compositor first. The game checks for an HDR10 surface and a single GPU that supports sharing memory and semaphores between OpenGL and Vulkan. A regular X11 desktop usually reports SDR.
+
 ## Run it on Windows
 
 Use the 64-bit POSIX-thread build of MinGW-w64 and an OpenGL 4.1 graphics driver on Windows 10 or 11. For example, install GCC in an MSYS2 UCRT64 terminal and run
 
 ```sh
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc
-g++ -std=c++17 -O2 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm
+g++ -std=c++17 -O2 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm -ld3d11 -ldxgi
 ./gridlock.exe
 ```
 
 Press **F11** or **Alt+Enter** for full screen. The first launch can take a while as the driver compiles the shaders. The game uses Win32, GDI+ and WASAPI directly.
+
+For HDR, turn on **Use HDR** in Windows display settings. The game checks the active monitor and uses a floating-point scRGB surface on drivers that support `WGL_NV_DX_interop2`.
+
+## Picture settings
+
+Open **Options → Graphics** to choose how the city is rendered. The menus and instruments stay at the window resolution.
+
+| Mode | What changes |
+| --- | --- |
+| Adaptive | Adjusts scene resolution as GPU load changes, targeting 60 frames per second. Starts at up to 2560 × 1440 on hardware. |
+| Native | Uses the full window resolution and all effects. Try this for screenshots. |
+| Performance | Starts at up to 1280 × 720, simplifies distant detail and reduces reflections. |
+
+On Windows and HDR-enabled Linux builds, **HDR output** shows which format Auto selected. If the driver, compositor or monitor cannot use HDR, the game keeps running in SDR. You can also switch HDR off. To calibrate highlights, set `GRIDLOCK_HDR_PEAK` in nits before launch. The default is the display's reported peak when available, otherwise 1000. `GRIDLOCK_PAPER_WHITE` sets the brightness of white lettering and other diffuse whites, initially 203 nits.
 
 ## First ride
 
