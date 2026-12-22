@@ -64,6 +64,8 @@ Open **Options → Graphics** to choose how the city is rendered. The menus and 
 
 On Windows and HDR-enabled Linux builds, **HDR output** shows which format Auto selected. If the driver, compositor or monitor cannot use HDR, the game keeps running in SDR. You can also switch HDR off. To calibrate highlights, set `GRIDLOCK_HDR_PEAK` in nits before launch. The default is the display's reported peak when available, otherwise 1000. `GRIDLOCK_PAPER_WHITE` sets the brightness of white lettering and other diffuse whites, initially 203 nits.
 
+Press **F3** during play or a replay to check the current resolution, output format and frame times. The graph covers the last 120 frames, with a white line at 16.67 ms (60 FPS). P99 shows the time that 99% of frames fit within. GPU time appears when supported.
+
 ## Lott Demolition
 
 Go east along West 47th Street from the starting park. Look for the **Lott Demolition** sign on the north side. Walk up to the bench to pick up a rocket launcher and a chain saw for free.
@@ -93,6 +95,7 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | M | Open the city map |
 | Z | Replay the last trick, stunt or crash |
 | Tab | Show all controls |
+| F3 | Toggle the frame time graph |
 | Esc | Pause |
 
 | System | Saved game |

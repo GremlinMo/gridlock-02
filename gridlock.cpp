@@ -1084,6 +1084,7 @@ enum Key {
   K_OK,
   K_FIRE,
   K_AIM,
+  K_PERF,
   K_COUNT
 };  // F G H E Q X V T 1-6 RETURN, left mouse (or ctrl), right mouse
 struct Input {
@@ -2531,33 +2532,67 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
 }
 // The short form of cook() for the mesh of all that moves, which is made anew for every picture: one part per family, a single level, one box around
 // everything, and the memory is kept.
-static void brew(const Mesh &m, Cooked &o) {
+// Only these prefixes are live. The indices may refer directly to the input until commit() uploads them.
+struct MeshUpload {
+  size_t nv, ni;
+  const uint32_t *indices;
+};
+static MeshUpload brew(const Mesh &m, Cooked &o) {
   static const std::array<uint8_t, 256> FAM = [] {
     std::array<uint8_t, 256> t;
     for (int i = 0; i < 256; i++) t[i] = famOf((uint8_t)i);
     return t;
   }();
   const size_t nv = m.v.size(), nt = m.i.size() / 3;
-  o.v.resize(nv);
-  o.i.resize(nt * 3);
+  // Driver meshes and the whole crowd share this scratch space. Keep the larger size to avoid zeroing it after each small upload.
+  if (o.v.size() < nv) o.v.resize(nv);
   o.ch.clear();
+  static std::vector<uint8_t> family;
+  if (family.size() < nv) family.resize(nv);
+  bool baseOnly = true;
   float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-  for (size_t k = 0; k < nv; k++) {
+  size_t k = 0;
+#if defined(__SSE2__) && !defined(__FMA__)
+  // Pack four normals together. Keep the scalar path on FMA targets to preserve rounding.
+  static_assert(offsetof(Vtx, n) == 12 && offsetof(Vtx, uv) == 24 && offsetof(GVtx, uv) == 16 && sizeof(Vtx) == 40 && sizeof(GVtx) == 32);
+  __m128 lower = _mm_set1_ps(1e9f), upper = _mm_set1_ps(-1e9f);
+  auto quantize = [](__m128 v) {
+    v = _mm_min_ps(_mm_max_ps(v, _mm_set1_ps(-1)), _mm_set1_ps(1));
+    const __m128i i = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(511)), _mm_set1_ps(512.5f)));
+    return _mm_and_si128(_mm_sub_epi32(i, _mm_set1_epi32(512)), _mm_set1_epi32(1023));
+  };
+  for (; k + 4 <= nv; k += 4) {
+    __m128 ns[4];
+    for (int j = 0; j < 4; j++) memcpy(&ns[j], (const char *)&m.v[k + j] + offsetof(Vtx, n), sizeof(__m128));
+    _MM_TRANSPOSE4_PS(ns[0], ns[1], ns[2], ns[3]);  // x, y, z and the unused first UV coordinate
+    const __m128i n = _mm_or_si128(quantize(ns[0]), _mm_or_si128(_mm_slli_epi32(quantize(ns[1]), 10), _mm_slli_epi32(quantize(ns[2]), 20)));
+    uint32_t normals[4];
+    memcpy(normals, &n, sizeof normals);
+    for (int j = 0; j < 4; j++) {
+      const Vtx &a = m.v[k + j];
+      GVtx &g = o.v[k + j];
+      __m128 p;
+      memcpy(&p, &a, sizeof p);
+      lower = _mm_min_ps(p, lower);  // previous value wins on a tie, as with std::min and std::max
+      upper = _mm_max_ps(p, upper);
+      family[k + j] = FAM[a.m[0]];
+      baseOnly &= family[k + j] == FM_BASE;
+      g.p = a.p;
+      g.n = normals[j];
+      memcpy((char *)&g + offsetof(GVtx, uv), (const char *)&a + offsetof(Vtx, uv), 16);
+    }
+  }
+  memcpy(lo, &lower, sizeof lo);
+  memcpy(hi, &upper, sizeof hi);
+#endif
+  for (; k < nv; k++) {
     const Vtx &a = m.v[k];
     GVtx &g = o.v[k];
+    family[k] = FAM[a.m[0]];
+    baseOnly &= family[k] == FM_BASE;
     g.p = a.p;
-#if defined(__SSE2__) && !defined(__FMA__)
-    // Clamp and truncate all three lanes together. Keep the scalar expression on FMA targets to preserve rounding.
-    __m128 v = _mm_set_ps(0, a.n.z, a.n.y, a.n.x);
-    v = _mm_min_ps(_mm_max_ps(v, _mm_set1_ps(-1)), _mm_set1_ps(1));
-    __m128i packed = _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(511)), _mm_set1_ps(512.5f)));
-    packed = _mm_and_si128(_mm_sub_epi32(packed, _mm_set1_epi32(512)), _mm_set1_epi32(1023));
-    g.n = _mm_cvtsi128_si32(packed) | _mm_cvtsi128_si32(_mm_srli_si128(packed, 4)) << 10 |
-          _mm_cvtsi128_si32(_mm_srli_si128(packed, 8)) << 20;
-#else
     auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
     g.n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
-#endif
     g.uv = a.uv;
     memcpy(g.c, a.c, 4);
     memcpy(g.m, a.m, 4);
@@ -2568,18 +2603,23 @@ static void brew(const Mesh &m, Cooked &o) {
     }
   }
   uint32_t n[FM_N] = {}, at[FM_N] = {};
-  // A whole person is usually one family. Keep runs in submission order for the few exceptions.
+  // Plain crowds need no index scan. For mixed meshes only the first vertex of each triangle selects its family.
   struct Span { uint32_t first, count, family; };
   static std::vector<Span> spans;  // reused on the GL thread, like the Cooked output
   spans.clear();
-  for (size_t t = 0; t < nt;) {
-    const size_t start = t;
-    uint32_t f = FAM[m.v[m.i[t * 3]].m[0]];
-    do { ++t; } while (t < nt && FAM[m.v[m.i[t * 3]].m[0]] == f);
-    uint32_t count = (uint32_t)(t - start) * 3;
-    n[f] += count;
-    spans.push_back({(uint32_t)start * 3, count, f});
-  }
+  bool ordered = true;
+  if (baseOnly)
+    n[FM_BASE] = (uint32_t)nt * 3;
+  else
+    for (size_t t = 0; t < nt;) {
+      const size_t start = t;
+      uint32_t f = family[m.i[t * 3]];
+      do { ++t; } while (t < nt && family[m.i[t * 3]] == f);
+      uint32_t count = (uint32_t)(t - start) * 3;
+      n[f] += count;
+      if (!spans.empty() && spans.back().family > f) ordered = false;
+      spans.push_back({(uint32_t)start * 3, count, f});
+    }
   for (int f = 1; f < FM_N; f++) at[f] = at[f - 1] + n[f - 1];
   o.lo = {lo[0], lo[1], lo[2]};
   o.hi = {hi[0], hi[1], hi[2]};
@@ -2595,10 +2635,13 @@ static void brew(const Mesh &m, Cooked &o) {
       }
       o.ch.push_back(c);
     }
+  if (ordered) return {nv, nt * 3, m.i.data()};  // avoid copying indices that already have the required order
+  if (o.i.size() < nt * 3) o.i.resize(nt * 3);
   for (const Span &s : spans) {
     memcpy(o.i.data() + at[s.family], m.i.data() + s.first, s.count * sizeof(uint32_t));
     at[s.family] += s.count;
   }
+  return {nv, nt * 3, o.i.data()};
 }
 struct InstV {
   float m[12];
@@ -2624,7 +2667,7 @@ struct GpuMesh {
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, c));
     glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, m));
   }
-  void commit(const Cooked &m, bool dyn = false) {  // GL thread only
+  void commit(const Cooked &m, const MeshUpload *stream = nullptr) {  // GL thread only
     if (!vb) {
       glGenBuffers(1, &vb);
       glGenBuffers(1, &ib);
@@ -2632,21 +2675,21 @@ struct GpuMesh {
     }
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vb);
-    GLenum use = dyn ? GL_STREAM_DRAW : GL_STATIC_DRAW;
+    GLenum use = stream ? GL_STREAM_DRAW : GL_STATIC_DRAW;
     ch = m.ch;
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
-    glBufferData(GL_ARRAY_BUFFER, m.v.size() * sizeof(GVtx), m.v.data(), use);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, m.i.size() * 4, m.i.data(), use);
+    glBufferData(GL_ARRAY_BUFFER, (stream ? stream->nv : m.v.size()) * sizeof(GVtx), m.v.data(), use);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (stream ? stream->ni : m.i.size()) * sizeof(uint32_t), stream ? stream->indices : m.i.data(), use);
     n = 0;
     for (auto &q : ch) n += (GLsizei)q.n[0];
   }
   void upload(const Mesh &m, bool dyn = false) {
     if (!dyn) return commit(cook(m, 0));
     static Cooked o;
-    brew(m, o);
-    commit(o, true);
+    const MeshUpload stream = brew(m, o);
+    commit(o, &stream);
   }  // small things that move or repeat; tiles are cooked with a grain
   void free() {
     if (vb) {
@@ -78022,6 +78065,52 @@ struct Tally {  // since the game was started
   }
 };
 
+// Read elapsed time before the display pacer rounds it to simulation steps.
+// Keep the slow frames in the window, including missed refreshes.
+struct FrameMeter {
+  static constexpr int N = 120;
+  bool on = false;
+  float ms[N] = {}, fps = 0, p99 = 0, elapsed = 0;
+  int at = 0, count = 0;
+  void sample(double dt) {
+    if (!on || dt <= 0) return;
+    if (R.dozing) {
+      at = count = 0;
+      elapsed = fps = p99 = 0;
+      return;
+    }
+    const float t = (float)(1000 * dt);
+    ms[at] = t;
+    at = (at + 1) % N;
+    count = std::min(N, count + 1);
+    elapsed += t;
+    if (elapsed < 250 && count > 1) return;
+    elapsed = 0;
+    float sorted[N], sum = 0;
+    for (int i = 0; i < count; ++i) sum += sorted[i] = ms[i];
+    std::sort(sorted, sorted + count);
+    fps = count * 1000.f / sum;
+    p99 = sorted[count - count / 100 - 1];
+  }
+  void paint() const {
+    if (!on || !count) return;
+    const float x = ink.W * .5f - 185, y = 16;
+    ink.box(x, y, 370, 51, 5, Ink::C(0x101419, .90f));
+    ink.text(FN_CAPS, 17, x + 10, y + 14, Ink::C(Ink::CAB), fmt("%.1f FPS", fps));
+    ink.text(FN_TAPE, 14, x + 10, y + 35, Ink::C(Ink::PAPER), fmt("P99 %.1f ms", p99));
+    ink.text(FN_TAPE, 14, x + 114, y + 13, Ink::C(Ink::PAPER), fmt("%dx%d", R.W, R.H));
+    const char *mode = R.outputMode == 2 ? "HDR10" : R.outputMode == 1 ? "scRGB" : "SDR";
+    ink.text(FN_TAPE, 14, x + 360, y + 13, Ink::C(Ink::PAPER),
+             R.gpuMs > 0 ? fmt("%s   GPU %.1f ms", mode, R.gpuMs) : mode, 1);
+    for (int i = 0; i < count; i++) {
+      const float t = ms[(at + N - 1 - i) % N], h = clampf(t * .60f, 1.f, 22.f);
+      ink.box(x + 358 - i * 2, y + 44 - h, 2, h, 0, Ink::C(t > 17.f ? 0xf98c48 : 0x55cda2));
+    }
+    ink.box(x + 120, y + 34, 240, 1, 0, Ink::C(0xffffff, .75f));  // 16.67 ms
+  }
+};
+static FrameMeter meter;
+
 struct Front {
   enum Page { HOME, KEYS, OPTIONS, STATS, CHART } page = HOME;
   int sel = 0, opt = 0, tab = GU_FOOT;
@@ -78685,6 +78774,7 @@ struct Front {
     }
     if (tape) hud.tape(replay, dt);
     if (!play && !tape) draw(s, dt);
+    if (play || tape) meter.paint();
     ink.flush();
   }
 };
@@ -79304,6 +79394,7 @@ struct Game {
     return v;
   }
   void frame(float dt, GLuint fb, int pw, int ph, float scale) {
+    if (in.hit[K_PERF]) meter = FrameMeter{!meter.on};
     dt = std::min(dt, .05f);
     View v = advance(dt);
     mix();
@@ -79345,6 +79436,7 @@ static Game game;
 enum { SRC_SHIFT = 128, SRC_RSHIFT, SRC_CTRL, SRC_RCTRL, SRC_LEFT, SRC_RIGHT, SRC_N };
 static int mapKey(int code) {
   static const std::pair<int, int> k[] = {
+      {99, K_PERF},
       {13, K_UP},         {126, K_UP},        {1, K_DOWN},       {125, K_DOWN}, {0, K_LEFT},   {123, K_LEFT}, {2, K_RIGHT},  {124, K_RIGHT},
       {49, K_OLLIE},      {38, K_KICK},       {40, K_HEEL},      {37, K_SHOVE}, {32, K_TRE},   {34, K_HARD},  {31, K_IMP},   {45, K_INDY},
       {46, K_METHOD},     {6, K_REPLAY},      {8, K_CAM},        {15, K_RESET}, {11, K_MUSIC}, {35, K_PAUSE}, {53, K_PAUSE}, {48, K_HELP},
@@ -79362,7 +79454,7 @@ struct Held {
     if (src < 0 || src >= SRC_N || on[src] == d) return;
     on[src] = d;
     const int k = mapKey(src);
-    if (d) in.any = true;
+    if (d && k != K_PERF) in.any = true;
     if (k < 0) return;
     bool any = false;
     for (int i = 0; i < SRC_N && !any; i++) any = on[i] && mapKey(i) == k;
@@ -79396,6 +79488,7 @@ struct Pacer {
   }
   float step(double t) {
     double dt = last > 0 ? std::max(0., t - last) : 1 / hz;
+    if (meter.on && last > 0) meter.sample(dt);
     last = t;
     if (dt > .05) {
       owe = 0;
@@ -80751,6 +80844,7 @@ struct Window {
         }
       }
       switch (sym) {
+        case XK_F3: physical[k] = 99; break;
         case XK_Up: physical[k] = 126; break;
         case XK_Down: physical[k] = 125; break;
         case XK_Left: physical[k] = 123; break;
@@ -81202,6 +81296,7 @@ static int macKey(int scan, bool ext) {
   static const signed char K[0x3a] = {-1, 53, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 51, 48, 12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 36,
                                       -1, 0,  1,  2,  3,  5,  4,  38, 40, 37, 41, 39, 50, -1, 42, 6,  7,  8,  9,  11, 45, 46, 43, 47, 44, -1, 67, -1, 49};
   if (ext) return scan == 0x48 ? 126 : scan == 0x50 ? 125 : scan == 0x4b ? 123 : scan == 0x4d ? 124 : scan == 0x1c ? 76 : -1;
+  if (scan == 0x3d) return 99;  // F3
   return scan < 0x3a ? K[scan] : -1;
 }
 void labels(char *out) {
