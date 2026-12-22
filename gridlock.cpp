@@ -29221,9 +29221,9 @@ struct World {
       q.sol0 += t.sol0;
       q.rail0 += t.rail0;
     }
+    t.lotCars = std::move(k.lotCars);
     t.emit = k.emit;
     t.lights = k.lights;
-    t.lotCars = std::move(k.lotCars);
     if (len(vec3{k.fountain.x, 0, k.fountain.z}) > 0) {
     }
     t.mesh.commit(t.cm);
