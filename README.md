@@ -36,6 +36,18 @@ clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lc
 
 Press **F11** to toggle full screen. Movement uses physical key positions, so WASD works as ZQSD on a French keyboard.
 
+## Run it on Windows
+
+Use the 64-bit POSIX-thread build of MinGW-w64 and an OpenGL 4.1 graphics driver on Windows 10 or 11. For example, install GCC in an MSYS2 UCRT64 terminal and run
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc
+g++ -std=c++17 -O2 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm
+./gridlock.exe
+```
+
+Press **F11** or **Alt+Enter** for full screen. The first launch can take a while as the driver compiles the shaders. The game uses Win32, GDI+ and WASAPI directly.
+
 ## First ride
 
 Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land a trick or wreck a car, then hit **Z** to watch the replay.
@@ -54,4 +66,8 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 | Tab | Show all controls |
 | Esc | Pause |
 
-Progress is saved in `~/Library/Application Support/GRIDLOCK 02/save.txt` on macOS, or `$XDG_DATA_HOME/GRIDLOCK 02/save.txt` on Linux when `XDG_DATA_HOME` is an absolute path (otherwise `~/.local/share/GRIDLOCK 02/save.txt`).
+| System | Saved game |
+| --- | --- |
+| macOS | `~/Library/Application Support/GRIDLOCK 02/save.txt` |
+| Linux | `$XDG_DATA_HOME/GRIDLOCK 02/save.txt` if set to an absolute path, otherwise `~/.local/share/GRIDLOCK 02/save.txt` |
+| Windows | `%APPDATA%\GRIDLOCK 02\save.txt` |
