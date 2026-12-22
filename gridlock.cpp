@@ -33891,6 +33891,87 @@ struct CarBuild {
     m.tube({{x1 - .12f, y0 + .12f, -.22f}, {xc + L * .55f, y0 + .15f, -.18f}}, .025f, 8);
     m.cyl({xc + L * .5f + .06f, y0 + .25f, 0}, {xc + L * .5f + .07f, y0 + .25f, 0}, .17f, .17f, 16);
   }
+  // What Honda bolts under a hood: four in line with two camshafts under one ribbed cover, across the car or along it. trunk: only the spare wheel and what the engine behind the seats needs up here.
+  void hondaBay(float x0, float x1, float w, float y0, float yt, bool along, unsigned cover, unsigned hose = 0x0c0c0d, bool trunk = false) {
+    if (!hi) return;
+    MB m(&o.guts);
+    const Finish alloy = S(0x7f8487, M_METAL, .55f, 0, .5f), cast = S(0x4a4d50, M_METAL, .6f, 0, .4f), black = S(0x131415, M_PLAIN, .55f), steel = S(0xa6abaf, M_METAL, .4f, 0, .7f);
+    m.st = pan;
+    m.bbox({x0, y0, -w}, {x1, y0 + .02f, w});
+    m.bbox({x0 - .01f, y0, -w}, {x0 + .01f, yt, w});
+    m.st = S(paint.col * .5f, M_CARPAINT, .5f);
+    for (float q_ : {-1.f, 1.f}) {
+      m.bbox({x0, y0, q_ * w - .01f}, {x1 - .46f, yt - .03f, q_ * w + .01f});
+      m.cyl({x0 + .20f, y0, q_ * (w - .07f)}, {x0 + .17f, yt - .05f, q_ * (w - .10f)}, .085f, .070f, 16);
+      m.st = steel;
+      m.cyl({x0 + .17f, yt - .05f, q_ * (w - .10f)}, {x0 + .17f, yt - .038f, q_ * (w - .10f)}, .040f, .036f, 14);
+      m.st = S(paint.col * .5f, M_CARPAINT, .5f);
+    }
+    // radiator, two fans, the crossmember over them
+    m.st = black;
+    m.box({x1 - .06f, y0 + .20f, 0}, {.020f, .18f, w * .72f});
+    m.box({x1 - .06f, yt - .10f, 0}, {.035f, .014f, w * .95f});
+    for (float q_ : {-1.f, 1.f}) {
+      m.cyl({x1 - .11f, y0 + .20f, q_ * w * .36f}, {x1 - .085f, y0 + .20f, q_ * w * .36f}, .145f, .150f, 24);
+      m.cyl({x1 - .13f, y0 + .20f, q_ * w * .36f}, {x1 - .11f, y0 + .20f, q_ * w * .36f}, .040f, .040f, 12);
+    }
+    // battery, washer bottle, brake servo
+    m.st = black;
+    m.roundBox({x0 + .20f, y0 + .27f, w - .24f}, {.085f, .10f, .11f}, .010f);
+    for (float q_ : {-1.f, 1.f}) {
+      m.st = q_ > 0 ? S(0xb8bcc0, M_METAL, .4f, 0, .6f) : S(0x9a1410, M_PLAIN, .5f);
+      m.cyl({x0 + .20f, y0 + .37f, w - .24f + .06f * q_}, {x0 + .20f, y0 + .387f, w - .24f + .06f * q_}, .011f, .011f, 10);
+    }
+    m.st = S(0xcfd3cb, M_PLAIN, .45f);
+    m.roundBox({x1 - .22f, y0 + .22f, -w + .10f}, {.09f, .11f, .06f}, .02f);
+    m.st = black;
+    m.cyl({x0 + .015f, yt - .15f, -w * .55f}, {x0 + .11f, yt - .15f, -w * .55f}, .105f, .095f, 22);
+    if (trunk) {
+      const vec3 c{lerp(x0, x1, .50f), y0 + .10f, 0};
+      m.st = rubber;
+      m.cyl(c, c + vec3{0, .11f, 0}, .27f, .27f, 32);
+      m.st = black;
+      m.cyl(c + vec3{0, .11f, 0}, c + vec3{0, .114f, 0}, .19f, .17f, 28);
+      m.st = steel;
+      m.cyl(c + vec3{0, .11f, 0}, c + vec3{0, .135f, 0}, .035f, .030f, 12);
+      return;
+    }
+    const vec3 A = along ? vec3{1, 0, 0} : vec3{0, 0, 1}, B = along ? vec3{0, 0, 1} : vec3{1, 0, 0};  // along the crankshaft, and across it
+    const float top = std::min(yt - .075f, y0 + .46f);
+    const vec3 c{along ? x0 + .40f : lerp(x0, x1, .50f), 0, along ? 0.f : -.06f};
+    auto at_ = [&](float a, float y, float b) { return c + A * a + B * b + vec3{0, y, 0}; };
+    auto half_ = [&](float a, float y, float b) { return A * a + B * b + vec3{0, y, 0}; };
+    m.st = cast;
+    m.roundBox(at_(0, y0 + .15f, 0), half_(.24f, .13f, .13f), .02f);
+    m.roundBox(at_(along ? -.33f : .33f, y0 + .12f, 0), half_(.13f, .10f, .13f), .04f);  // gearbox
+    m.st = alloy;
+    m.roundBox(at_(0, top - .085f, 0), half_(.245f, .055f, .125f), .012f);
+    const Finish lid = S(cover, M_PLAIN, .36f);
+    m.st = lid;
+    m.roundBox(at_(0, top - .020f, 0), half_(.250f, .024f, .128f), .014f);
+    for (float q_ : {-1.f, 1.f}) m.roundBox(at_(0, top + .004f, .078f * q_), half_(.240f, .012f, .038f), .010f);  // over the camshafts
+    m.st = S(rgb(cover) * .55f, M_PLAIN, .4f);
+    m.roundBox(at_(0, top + .003f, 0), half_(.215f, .004f, .026f), .003f);  // the strip over the plugs
+    m.st = steel;
+    for (int i = 0; i < 5; i++)
+      for (float q_ : {-1.f, 1.f}) m.cyl(at_(-.20f + .10f * i, top + .002f, .034f * q_), at_(-.20f + .10f * i, top + .010f, .034f * q_), .0055f, .0050f, 6);
+    m.st = black;
+    m.cyl(at_(.13f, top, -.085f), at_(.13f, top + .022f, -.085f), .026f, .024f, 14);
+    for (int i = 0; i < 4; i++) {  // four runners down to the head on one side, four pipes away from it on the other
+      const float a = -.165f + .11f * i;
+      m.st = alloy;
+      m.tube({at_(a, top - .085f, .12f), at_(a, top - .060f, .19f), at_(a, top - .090f, .25f)}, .021f, 10);
+      m.st = S(0x6a5644, M_METAL, .5f, 0, .5f);
+      m.tube({at_(a, top - .095f, -.12f), at_(a * .9f, top - .110f, -.175f), at_(a * .5f, top - .24f, -.195f)}, .018f, 10);
+    }
+    m.st = alloy;
+    m.cyl(at_(-.22f, top - .100f, .265f), at_(.22f, top - .100f, .265f), .040f, .040f, 18);
+    m.st = S(hose, M_PLAIN, .35f);
+    m.tube({at_(.22f, top - .100f, .265f), at_(.30f, top - .080f, .22f), at_(.34f, top - .060f, .08f)}, .034f, 12);
+    m.tube({{x1 - .08f, y0 + .36f, w * .34f}, {x1 - .16f, y0 + .38f, w * .30f}, at_(.23f, top - .110f, -.02f)}, .018f, 10);
+    m.st = black;
+    m.roundBox(at_(.36f, top - .10f, .03f), half_(.075f, .075f, .10f), .02f);  // air box
+  }
   void boot(float x0, float x1, float w, float y0, float yt) {
     if (!hi) return;
     MB m(&o.guts);
@@ -36210,7 +36291,7 @@ struct CarBuild {
         k.turn({-2.13f, .190f, z}, {-1, 0, 0}, {{rp * .90f, 0}, {.0005f, .001f}}, 16);
       }
     underside(.150f + dy, 2.05f, -2.10f, .72f);
-    engineBay(.95f, 2.02f, .62f, .30f, .74f, 4, hero ? 0x1238b8 : 0x8a1418);
+    hondaBay(.95f, 2.02f, .66f, .28f, .74f, false, hero ? 0xb0181c : 0x1a1b1d, hero ? 0x1238b8 : 0x0c0c0d);
     boot(-2.08f, -1.40f, .62f, .36f, .90f);
     o.plate[0] = on(0, .470f, .010f);
     o.plate[1] = on(sh.L, .432f, -.014f);
@@ -36364,7 +36445,7 @@ struct CarBuild {
     onSkin(o.part[VP_BUMP_R], o.part[VP_BUMP_R], tail({{.045f, .292f}, {.430f, .288f}, {.462f, .302f}, {.445f, .322f}, {.045f, .314f}}, .008f), S(0x060607, M_PLAIN, .9f), .0012f, .003f, .012f);
     pipe({-2.082f, .172f, .440f}, .031f);
     underside(.150f, 1.90f, -1.95f, .68f);
-    engineBay(1.02f, 1.86f, .60f, .30f, .76f, 4, 0xa8141a);
+    hondaBay(1.02f, 1.86f, .62f, .28f, .74f, false, 0xb0181c);
     boot(-1.96f, -1.36f, .60f, .34f, .88f);
     o.plate[0] = on(0, .440f, .010f);
     o.plate[1] = on(sh.L, .728f, -.010f);
@@ -36422,7 +36503,7 @@ struct CarBuild {
     // --- the tail ---
     const Zone rear_ = tail({bz(.415f, .618f), bz(.560f, .586f), bx(-1.800f, .590f), bx(-1.770f, .680f), bx(-1.840f, .760f), bz(.560f, .772f), bz(.450f, .735f)}, .034f);
     const float bT = bz(.70f, .93f).x;
-    const Zone lidR = less(either(tail({{-1, .601f}, bz(.375f, .601f), bz(.392f, .700f), {bz(.392f, .7f).x, 3}, {-1, 3}}, .006f), tail({{-1, .790f}, bz(.52f, .790f), {bT, .95f}, {bT, 3}, {-1, 3}}, .004f)), rear_);
+    const Zone lidR = less(either(tail({{-1, .601f}, bz(.375f, .601f), bz(.392f, .700f), {bz(.392f, .7f).x, 3}, {-1, 3}}, .006f), tail({{-1, .764f}, bz(.52f, .764f), {bT, .95f}, {bT, 3}, {-1, 3}}, .004f)), rear_);
     const Zone plateR = tail({{-1, .380f}, {.180f, .380f}, {.200f, .400f}, {.200f, .535f}, {-1, .540f}}, .014f);
     const float bS = bx(-1.80f, .60f).x;
     const Zone bumpR = both(below({{0, .598f}, {bz(.4f, .59f).x, .598f}, {bz(.5f, .59f).x, .612f}, {bS, .612f}, {bS + .15f, .600f}, {bS + .6f, .600f}}, true), [=](const At &a) { return c.axR - a.x; });
@@ -36562,7 +36643,7 @@ struct CarBuild {
       m.cyl(p, p + vec3{-.10f, .27f, 0}, .0045f, .0022f, 7);
     }
     underside(.135f, 1.86f, -1.90f, .70f);
-    engineBay(.78f, 1.72f, .56f, .26f, .72f, 4, 0xa8141a);
+    hondaBay(.74f, 1.74f, .60f, .24f, .68f, true, 0xb0181c);
     boot(-1.92f, -1.30f, .58f, .36f, .84f);
     o.plate[0] = on(0, .330f, .012f);
     o.plate[1] = on(sh.L, .458f, -.012f);
@@ -36713,12 +36794,13 @@ struct CarBuild {
     sweep(o.part[VP_BUMP_F], false, 0, t1 + .014f, {{.000f, .232f}, {.005f, .226f}, {.016f, .190f}, {.018f, .156f}, {.008f, .146f}, {-.06f, .146f}}, satin);
     sweep(o.body, false, sh.uOf(c.axF - c.ra_(false)) - .012f, sh.uOf(c.axR + c.ra) + .012f, {{.000f, .222f}, {.004f, .217f}, {.010f, .185f}, {.010f, .160f}, {.002f, .150f}, {-.06f, .150f}}, satin);
     sweep(o.part[VP_BUMP_R], true, .60f, r1, {{.000f, .245f}, {.004f, .240f}, {.008f, .205f}, {.008f, .150f}, {-.06f, .150f}}, satin);
-    wingOn(-2.025f, .972f, .800f, .170f, .026f, .912f);
+    wingOn(-2.025f, .972f, .738f, .170f, .026f, .912f);
     for (float q : {-1.f, 1.f})
       for (float z : {.555f, .632f}) pipe({-2.170f, .235f, z * q}, .031f);
     if (hi) emblem(o.body, on(0, .505f, .003f), .066f);
     underside(.137f, 2.0f, -2.05f, .72f);
-    engineBay(1.10f, 1.90f, .52f, .28f, .62f, 6, 0x2a2c30);
+    hondaBay(1.08f, 1.92f, .60f, .24f, .62f, false, 0, 0, true);
+    engineBay(-1.30f, -.62f, .50f, .30f, .82f, 6, 0x2a2c30);  // the engine itself sits across the car behind the seats
     boot(-2.06f, -1.36f, .60f, .40f, .86f);
     o.plate[0] = on(0, .335f, .014f);
     o.plate[1] = on(sh.L, .463f, -.014f);
