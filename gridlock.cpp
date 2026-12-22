@@ -36455,60 +36455,131 @@ struct CarBuild {
     pane = S(0x43504c, M_PANE, .05f, 0, .18f);
     setHelm(.46f, .335f);
     const Finish pit = S(0x050506, M_PLAIN, .95f), gloss = S(0x0b0c0d, M_PLAIN, .35f), amber = S(0xd8690c, M_PLAIN, .10f), lens = S(0xdfe8ec, M_PANE, .03f, 0, -.10f),
-                 house = S(0x858b8f, M_PLAIN, .42f);
+                 house = S(0x333b43, M_METAL, .17f, 0, .76f);
     // --- the nose ---
-    const Zone lamp = nose({fz(.452f, .585f), fz(.480f, .538f), fx(1.800f, .540f), fx(1.665f, .590f), fx(1.625f, .660f), fx(1.665f, .722f), fx(1.76f, .720f), fz(.545f, .664f)}, .030f);
-    const Zone grille = nose({fz(-1, .531f), fz(.225f, .536f), fz(.292f, .561f), fz(.272f, .583f), fz(-1, .594f)}, .010f);
-    const Zone mouth = nose({fz(-1, .278f), fz(.470f, .286f), fz(.515f, .315f), fz(.490f, .372f), fz(-1, .382f)}, .018f);
+    const Zone lamp = nose({fz(.412f, .543f), fz(.431f, .516f), fx(1.848f, .528f), fx(1.690f, .551f), fx(1.630f, .601f), fx(1.633f, .668f),
+                            {.958f, .718f}, {.895f, .737f}, {.828f, .736f}, {.706f, .714f}, {.610f, .687f}, {.548f, .657f}, {.496f, .617f}}, .019f);
+    const Zone grille = nose({fz(-1, .529f), fz(.227f, .535f), fz(.265f, .548f), fz(.295f, .593f), fz(-1, .593f)}, .011f);
+    const Zone mouth = nose({fz(-1, .270f), fz(.438f, .276f), fz(.488f, .294f), fz(.504f, .376f), fz(-1, .386f)}, .021f);
     const float tA = fx(1.6f, .53f).x;
     const Zone bumpF = less(both(below({{0, .513f}, {fz(.38f, .52f).x, .519f}, {fz(.47f, .52f).x, .560f}, {fx(1.80f, .55f).x, .572f}, {tA, .556f}, {tA + .5f, .550f}}, false), [=](const At &a) { return a.x - c.axF; }), lamp);
-    hole(o.body, grille, .040f, gloss, pit);
+    hole(o.body, grille, .040f, paint, pit);
     hole(o.part[VP_BUMP_F], mouth, .080f, gloss, pit);
     panel(o.part[VP_BUMP_F], o.part[VP_BUMP_F], less(bumpF, mouth), paint);
-    lampCase(o.part[VP_LAMP_L], o.part[VP_LAMP_R], o.pane[VP_LAMP_L], o.pane[VP_LAMP_R], lamp, .095f, house, house, lens);
+    lampCase(o.part[VP_LAMP_L], o.part[VP_LAMP_R], o.pane[VP_LAMP_L], o.pane[VP_LAMP_R], lamp, .084f, house, gloss, lens, .014f);
     if (hi) {
-      ribbon(o.body, o.body, both(grille, [](const At &a) { return a.t + .5f; }), -.0005f, .0005f, gloss, .0006f);
-      strands(o.body, false, grille, -.014f, netting(.32f, .525f, .600f, .017f), .0018f, S(0x101113, M_PLAIN, .4f), .004f);
+      // The mesh sits behind a narrow, body-coloured surround. The lower intake has separate braces.
+      Pen surround(&o.body);
+      auto bezel = [&](float a, float b, Finish f, float off) {
+        surround.m.st = f;
+        trace(surround, {0, .56f}, [&](vec2 p) { return grille(where(fabsf(p.x), p.y)); },
+              [&](vec2 p, float d) { return sh.skin(p.x, p.y, d); }, a, b, off, .003f);
+      };
+      bezel(-.016f, -.012f, gloss, .0010f);
+      bezel(-.012f, .001f, paint, .0030f);
+      strands(o.body, false, grille, -.018f, netting(.32f, .522f, .605f, .017f), .0018f, S(0x282c30, M_METAL, .34f, 0, .52f), .004f);
       emblem(o.body, on(0, .632f, .004f), .062f, true);
-      strands(o.part[VP_BUMP_F], false, mouth, -.020f, {{{0, .330f}, {.60f, .330f}}}, .008f, S(0x0e0f10, M_PLAIN, .5f), .012f);
-      const vec3 X{1, 0, 0}, ax = norm(vec3{1, .10f, .10f});
-      const vec3 a = nose3(.625f, .610f) - X * .040f, b = nose3(.520f, .590f) - X * .030f, e = nose3(.700f, .610f) - X * .030f;
-      o.head = {a.x, .61f, .59f};
-      pair(o.part[VP_LAMP_L], o.part[VP_LAMP_R], [&](Pen &k) {
-        bowl(k, a, .046f, .042f, ax);
-        bowl(k, b, .034f, .034f, ax);
+      const Finish slat = S(0x202429, M_PLAIN, .24f);
+      strands(o.part[VP_BUMP_F], false, mouth, -.014f, {{{0, .326f}, {.56f, .326f}}}, .006f, slat, .012f);
+      strands(o.part[VP_BUMP_F], false, mouth, -.021f, {{{.073f, .26f}, {.073f, .40f}}, {{.230f, .26f}, {.230f, .40f}}, {{.390f, .26f}, {.390f, .40f}}}, .004f, slat);
+      strands(o.part[VP_BUMP_F], false, mouth, -.060f, rowsOf(0, .53f, .28f, .38f, 6), .002f, S(0x41454a, M_METAL, .32f, 0, .8f));
+      // One broad, asymmetric reflector follows the rake of the wing. A fluted corner lens covers the amber bulb.
+      Mesh &l = o.part[VP_LAMP_L], &r = o.part[VP_LAMP_R];
+      const Zone signal = both(shrunk(lamp, .011f), [](const At &p) { return p.t - .748f - .16f * (p.w - .60f); });
+      const Finish silver = S(0xeff4ff, M_METAL, .11f, 0, .59f);
+      inside(l, r, signal, -.019f, S(0xa5abb3, M_METAL, .14f, 0, .56f), .0014f, .016f);
+      pair(l, r, [&](Pen &k) {
+        // Each mirror facet spans two neighbouring points of the rolled rim, in skin coordinates.
+        static const vec2 rim[] = {{.738f, .605f}, {.729f, .567f}, {.709f, .548f}, {.664f, .543f}, {.608f, .540f}, {.552f, .537f},
+                                   {.497f, .535f}, {.462f, .538f}, {.451f, .549f}, {.467f, .567f}, {.494f, .593f}, {.518f, .612f},
+                                   {.552f, .633f}, {.590f, .651f}, {.630f, .668f}, {.665f, .675f}, {.692f, .673f}, {.713f, .661f},
+                                   {.729f, .644f}, {.737f, .624f}};
+        const vec2 center{.610f, .605f};
+        const vec3 axis = sh.nrm(center.x, center.y), mount = sh.skin(center.x, center.y, -.032f);
+        auto at_ = [&](int i, vec2 section) {
+          const int j = i / 2;
+          const vec2 edge = (rim[j % 20] + rim[(j + (i & 1)) % 20]) * .5f;
+          const vec2 t = center + (edge - center) * section.x;
+          const float d = section.y + (section.x < .90f && (i & 1) ? .006f * section.x : 0);
+          return sh.skin(t.x, t.y, -.006f) - axis * d;
+        };
+        static const vec2 section[] = {{1, .045f}, {.993f, .006f}, {.984f, .002f}, {.955f, .002f}, {.915f, .006f},
+                                       {.70f, .026f}, {.43f, .042f}, {.19f, .049f}, {.06f, .050f}};
+        for (int j = 0; j < 8; j++) {
+          k.m.st = j == 0 ? gloss : silver;
+          for (int i = 0; i < 40; i++)
+            k.m.quad(at_(i, section[j]), at_(i + 1, section[j]), at_(i + 1, section[j + 1]), at_(i, section[j + 1]));
+        }
+        k.m.st = silver;
+        k.turn(mount, axis, {{.019f, -.032f}, {.018f, -.005f}, {.015f, -.002f}, {.012f, -.005f}}, 18);
+        k.m.st = S(0x92806c, M_METAL, .13f, 0, .61f);
+        k.turn(mount, axis, {{.012f, -.006f}, {.010f, .002f}, {.006f, .006f}, {.0001f, .007f}}, 18);
+        k.m.st = silver;
+        k.turn(sh.skin(.679f, .564f, -.013f), sh.nrm(.679f, .564f), {{.010f, -.018f}, {.010f, 0}, {.007f, .001f}, {.0001f, -.005f}}, 12);
         k.m.st = amber;
-        k.m.ball(e, {.014f, .020f, .016f}, 14, 9);
+        k.turn(sh.skin(.837f, .613f, -.013f), sh.nrm(.837f, .613f), {{.014f, -.012f}, {.013f, -.002f}, {.009f, .001f}, {.0001f, .002f}}, 16);
+        // Embossed horizontal prisms cross the vertical corner flutes, over the bulb.
+        k.m.st = S(0xc0c7ce, M_METAL, .14f, 0, .68f);
+        for (int j = 0; j < 12; j++) {
+          const float w = .568f + j * .012f;
+          k.grid(lin(.763f + .12f * (w - .61f), .992f - .53f * fabsf(w - .630f), 8), {-1, 0, 1}, [&](float t, float v) {
+            return sh.skin(t, w + .00155f * v, -.007f - .0020f * fabsf(v));
+          });
+        }
       });
-      inside(o.part[VP_LAMP_L], o.part[VP_LAMP_R], shrunk(lamp, .008f), -.078f, S(0xa9aeb1, M_PLAIN, .40f), .0030f, .020f);
-      glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], a - ax * .002f, .036f, 0xfff3dc, .75f, ax);
-      glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], b - ax * .002f, .026f, 0xfff3dc, .5f, ax);
-      pair(o.lit[LT_IND_L], o.lit[LT_IND_R], [&](Pen &k) {
-        k.m.st = S(0xff9a1e, M_GLOW, .5f, .5f);
-        k.m.ball(e, {.016f, .022f, .018f}, 10, 6);
-      });
+      const vec3 a = sh.skin(.610f, .605f, -.012f);
+      o.head = {a.x, .61f, .59f};
+      glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], a, .041f, 0xfff3dc, .75f, sh.nrm(.610f, .605f));
+      glowDisc(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], sh.skin(.679f, .564f, -.009f), .007f, 0xfff3dc, .5f, sh.nrm(.679f, .564f));
+      glowZone(o.lit[LT_IND_L], o.lit[LT_IND_R], shrunk(signal, .008f), 0xff9a1e, .46f, -.004f);
     } else {
       o.head = {1.90f, .61f, .59f};
       glowZone(o.lit[LT_HEAD_L], o.lit[LT_HEAD_R], shrunk(lamp, .025f), 0xfff3dc, .55f, .004f);
     }
     side_(flank({{.955f, .652f}, {1.015f, .652f}, {1.015f, .678f}, {.955f, .678f}}, .011f));
     // --- the tail ---
-    const Zone rear_ = tail({bz(.632f, .570f), bx(-1.850f, .574f), bx(-1.805f, .690f), bx(-1.808f, .800f), bx(-1.835f, .895f), bz(.690f, .922f)}, .030f);
+    const Zone rear_ = tail({bz(.565f, .574f), bx(-1.842f, .596f), bx(-1.790f, .624f), bx(-1.782f, .745f), bx(-1.798f, .827f),
+                             bx(-1.855f, .908f), bz(.664f, .950f), bz(.602f, .920f), bz(.596f, .782f)}, .011f);
     const Zone gate = less(tail({{-1, .590f}, bz(.660f, .590f), {bz(.705f, .95f).x, .93f}, {bz(.705f, .95f).x, 3}, {-1, 3}}, .010f), rear_);
     const Zone plateR = tail({{-1, .642f}, {.318f, .642f}, {.345f, .668f}, {.362f, .800f}, {.345f, .818f}, {-1, .822f}}, .014f);
     const float bS = bx(-1.86f, .60f).x;
     const Zone bumpR = both(below({{0, .586f}, {bz(.6f, .58f).x, .586f}, {bS, .586f}, {bS + .2f, .570f}, {bS + .6f, .560f}}, true), [=](const At &a) { return c.axR - a.x; });
+    // The pair of moulded recesses sit above the rear lip, with a rising painted floor in each.
+    const Zone slots = tail({{.008f, .278f}, {.584f, .280f}, {.607f, .294f}, {.608f, .326f}, {.587f, .333f}, {.008f, .329f}}, .014f);
     hole(o.part[VP_TRUNK], plateR, .018f, paint, paint);
-    panel(o.part[VP_BUMP_R], o.part[VP_BUMP_R], less(bumpR, rear_), paint);
-    lampCase(o.body, o.body, o.pane[VP_BUMP_R], o.pane[VP_BUMP_R], rear_, .034f, S(0x4a0508, M_PLAIN, .4f), S(0x2a0406, M_PLAIN, .4f), S(0xf0f4f4, M_PANE, .03f, 0, -.10f));
-    const auto band = [&](float a, float b) { return both(shrunk(rear_, .003f), [=](const At &p) { return std::min(p.w - a, b - p.w); }); };
-    inside(o.body, o.body, band(.735f, 2), -.010f, S(0x9c080d, M_PLAIN, .06f), .0011f, .0065f);
-    inside(o.body, o.body, band(.665f, .732f), -.012f, S(0xc75a14, M_PLAIN, .10f), .0013f, .008f);
-    inside(o.body, o.body, band(0, .662f), -.012f, S(0x9c080d, M_PLAIN, .06f), .0011f, .0065f);
-    glowZone(o.lit[LT_TAIL], o.lit[LT_TAIL], shrunk(band(.735f, 2), .005f), 0xa80f12, 0, -.004f);
-    glowZone(o.lit[LT_BRAKE], o.lit[LT_BRAKE], shrunk(band(.735f, 2), .009f), 0xff2214, .32f, -.0025f);
-    glowZone(o.lit[LT_IND_L], o.lit[LT_IND_R], shrunk(band(.665f, .732f), .004f), 0xff9a1e, .45f, -.004f);
-    glowZone(o.lit[LT_REV], o.lit[LT_REV], shrunk(band(0, .662f), .012f), 0xf4f8ff, .4f, -.004f);
+    if (hi) {
+      hole(o.part[VP_BUMP_R], slots, .040f, paint, gloss);
+      ribbon(o.part[VP_BUMP_R], o.part[VP_BUMP_R], slots, .0015f, .004f, paint, .00083f, .004f);
+      sweep(o.part[VP_BUMP_R], true, .005f, .611f, {{-.036f, .322f}, {-.009f, .287f}, {-.005f, .276f}}, paint);
+    } else {
+      const Zone shade = tail({{.045f, .292f}, {.560f, .288f}, {.596f, .302f}, {.580f, .322f}, {.045f, .314f}}, .008f);
+      onSkin(o.part[VP_BUMP_R], o.part[VP_BUMP_R], shade, S(0x989898, M_CARPAINT, .38f), .0012f);
+    }
+    const Zone bumper = less(bumpR, rear_);
+    panel(o.part[VP_BUMP_R], o.part[VP_BUMP_R], hi ? less(bumper, slots) : bumper, paint);
+    lampCase(o.body, o.body, o.pane[VP_BUMP_R], o.pane[VP_BUMP_R], rear_, .034f, S(0x4a0508, M_PLAIN, .4f), S(0x2a0406, M_PLAIN, .4f), lens, .015f);
+    // Pre-facelift lenses have a clear reversing window at the inner end of the amber band.
+    auto band = [&](float a, float b) { return both(shrunk(rear_, .005f), [=](const At &p) { return std::min(p.w - a, b - p.w); }); };
+    const Zone top = band(.735f, 2), mid = band(.663f, .731f), low = band(0, .659f);
+    const Zone white = both(mid, [](const At &p) { return .689f - p.b + .15f * (p.w - .70f); });
+    const Zone turn = both(mid, [](const At &p) { return p.b - .692f - .15f * (p.w - .70f); });
+    inside(o.body, o.body, top, -.010f, S(0x7b040a, M_PLAIN, .08f), .0005f, .024f);
+    inside(o.body, o.body, low, -.010f, S(0x5c040b, M_PLAIN, .12f), .0006f, .019f);
+    inside(o.body, o.body, turn, -.010f, S(0xa34b0a, M_PLAIN, .10f), .0008f, .016f);
+    inside(o.body, o.body, white, -.010f, S(0xc2cbd0, M_METAL, .18f, 0, .44f), .0012f, .012f);
+    if (hi) {
+      const Zone facet = both(shrunk(top, .009f), [](const At &a) { return .797f - a.w + .09f * (a.b - .71f); });
+      inside(o.body, o.body, facet, -.0074f, S(0xb60914, M_PLAIN, .07f), .0008f, .016f);
+      const Finish ribs = S(0xb91620, M_METAL, .13f, 0, .28f);
+      strands(o.body, true, top, -.0055f, rowsOf(.58f, .94f, .74f, .94f, 20), .0008f, ribs, .0013f);
+      strands(o.body, true, low, -.0055f, rowsOf(.58f, .94f, .58f, .66f, 7), .00065f, ribs, .0013f);
+      strands(o.body, true, mid, -.0055f, rowsOf(.58f, .94f, .665f, .731f, 6), .0005f, S(0xa9a29e, M_METAL, .10f, 0, .58f), .0015f);
+    }
+    const float lit = hi ? -.0035f : .0040f;
+    glowZone(o.lit[LT_TAIL], o.lit[LT_TAIL], shrunk(top, .005f), 0xa80f12, 0, lit);
+    glowZone(o.lit[LT_BRAKE], o.lit[LT_BRAKE], shrunk(top, .009f), 0xff2214, .32f, lit + .0015f);
+    glowZone(o.lit[LT_IND_L], o.lit[LT_IND_R], shrunk(turn, .004f), 0xff9a1e, .45f, lit);
+    glowZone(o.lit[LT_REV], o.lit[LT_REV], shrunk(white, .005f), 0xf4f8ff, .4f, lit);
     o.tail = tail3(.68f, .82f);
     // --- the flanks ---
     coupeDoor({{.655f, .250f}, {.690f, .45f}, {.690f, .70f}, {.660f, .845f}, {.640f, 3}, {-.520f, 3}, {-.525f, .92f}, {-.560f, .70f}, {-.545f, .45f}, {-.470f, .250f}}, .012f, inner, seatF);
@@ -36556,10 +36627,9 @@ struct CarBuild {
     wingOn(-1.590f, 1.334f, .565f, .240f, .036f, 1.245f);
     if (hi) {
       emblem(o.part[VP_TRUNK], on(sh.L, .862f, .003f), .072f, true);
-      lettering(o.part[VP_TRUNK], sh.L - .510f, .630f, .230f, 13);
+      lettering(o.part[VP_TRUNK], sh.L - .480f, .630f, .210f, 13);
       for (int q : {1, -1}) decal(o.body, sh.uOf(-.745f), .405f, .300f, .300f * .21f, CarSigns::honda[5], q, 0, {1, 1, 1}, .0022f, 12);
     }
-    onSkin(o.part[VP_BUMP_R], o.part[VP_BUMP_R], tail({{.045f, .292f}, {.430f, .288f}, {.462f, .302f}, {.445f, .322f}, {.045f, .314f}}, .008f), S(0x060607, M_PLAIN, .9f), .0012f, .003f, .012f);
     pipe({-2.082f, .172f, .440f}, .031f);
     underside(.150f, 1.90f, -1.95f, .68f);
     hondaBay(1.02f, 1.86f, .62f, .28f, .74f, false, 0xb0181c);
