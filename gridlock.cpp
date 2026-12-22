@@ -32077,7 +32077,7 @@ struct VehSpec {
       drive;  // kg, kW, m/s, tyre friction, brake g, max steer angle, centre of gravity, share of drive on the front axle
   int seats;
   vec3 seat, door;
-  int value;  // seat: driver's hips; door: where a person stands to get in (left side is -z). value in dollars
+  int value;  // seat: driver's hips; door: where a person stands to get in (left side is -z, and that is where all but the Civic have the wheel). value in dollars
 };
 static const VehSpec VEH[VK_N] = {
     {"Yellow Cab",      VC_CAR, {2.64f, .62f, .97f}, .80f, .33f, .22f, 1.56f, -1.42f, .80f, 1780, 157, 47, 1.00f, .95f, .60f, .52f, 0, 5, {.10f, .62f, -.38f},
@@ -32179,7 +32179,7 @@ static const VehSpec VEH[VK_N] = {
     {"City Bus", VC_CAR, {5.65f, 1.42f, 1.27f}, 1.68f,           .48f, .30f, 4.15f, -2.90f, 1.10f, 12500, 210, 27, .84f, .72f, .62f, 1.05f,
      0,          40,     {4.75f, 1.30f, -.62f}, {4.9f, 0, 2.0f}, 90000},
     {"Honda Civic Type R", VC_CAR, {2.09f, .61f, .8475f}, .75f, .298f, .195f, 1.290f, -1.330f, .740f, 1090, 136, 63, 1.15f, 1.12f, .64f, .43f, 1, 4,
-     {-.13f, .47f, -.34f}, {.0f, 0, -1.42f}, 21000},
+     {-.13f, .47f, .34f}, {.0f, 0, 1.42f}, 21000},
     {"Honda S2000", VC_CAR, {2.0675f, .57f, .875f}, .715f, .316f, .218f, 1.2675f, -1.1325f, .745f, 1270, 179, 67, 1.22f, 1.16f, .62f, .38f, 0, 2,
      {-.47f, .40f, -.36f}, {-.25f, 0, -1.45f}, 34000},
     {"Honda NSX", VC_CAR, {2.215f, .515f, .905f}, .655f, .3044f, .225f, 1.365f, -1.165f, .760f, 1370, 206, 75, 1.27f, 1.20f, .61f, .37f, 0, 2,
@@ -32215,6 +32215,7 @@ struct DentPool {
     return i;
   }
 };
+static float driverSide(int k) { return VEH[k].seat.z > 0 ? 1.f : -1.f; }  // the EK9 was only ever sold with the wheel on the right
 static DentPool gDents;
 static vec3 latticeRest(const VehSpec &s, int i, int j, int k) {
   return {lerp(-s.half.x, s.half.x, (float)i / (LX - 1)), s.cy + lerp(-s.half.y, s.half.y, (float)j / (LY - 1)),
@@ -35653,7 +35654,7 @@ struct CarBuild {
     const float xd = h.x + .155f, zs = st.z;
     const Finish top = S(f.col * .72f, M_PLAIN, .88f);
     auto face = [&](float z, float v) {  // v: 0 at the glass, 1 crest, 2 lower edge of the face, 3 knees
-      const float a = z / zw, hood = smooth(.21f, .13f, fabsf(z - zs)), mid = smooth(.17f, .11f, fabsf(z)), far = smooth(.10f, .22f, z) * smooth(zw, zw - .08f, z);
+      const float a = z / zw, hood = smooth(.21f, .13f, fabsf(z - zs)), mid = smooth(.17f, .11f, fabsf(z)), zp = zs < 0 ? z : -z, far = smooth(.10f, .22f, zp) * smooth(zw, zw - .08f, zp);
       static const vec2 q[] = {{1.00f, -.012f}, {.55f, .000f}, {.20f, .006f}, {.02f, -.004f}, {-.02f, -.030f}, {.00f, -.075f}, {.03f, -.150f}, {.09f, -.215f}, {.22f, -.270f}, {.40f, -.330f}};
       const float t = clampf(v, 0, 9);
       const int i = std::min(8, (int)t);
@@ -35718,7 +35719,7 @@ struct CarBuild {
       }
     }
     m.st = S(f.col * .9f, M_PLAIN, .6f);  // glove box
-    stack(.42f, -.150f, {.16f, .055f}, S(f.col * 1.12f, M_PLAIN, .75f), .001f);
+    stack(zs < 0 ? .42f : -.42f, -.150f, {.16f, .055f}, S(f.col * 1.12f, M_PLAIN, .75f), .001f);
     // column and stalks
     m.st = S(0x141517, M_PLAIN, .7f);
     const vec3 ax = norm(vec3{cosf(o.helmTilt), -sinf(o.helmTilt), 0});
@@ -44144,16 +44145,16 @@ static const MotorSpec MOTOR[VK_N] = {
      .030f, 17.3f,
      .008f, 1.4f,
      1.40f},
-    {4,    {0, .25f, .5f, .75f}, 0, .10f, 900, 8400, 4.4f, .55f, 260, 1700, 1150, 3900, 190, .55f, 470, .85f, .03f, 2900, .014f, 10.6f, .010f, 1.9f, .92f,
-     5800, 1.5f},  // Type R: a small four that wakes up at 5800
-    {4,    {0, .25f, .5f, .75f}, 0, .08f, 880, 9000, 4.0f, .58f, 270, 1900, 1200, 4600, 172, .60f, 500, .95f, .03f, 3100, .022f, 12.4f, .008f, 2.0f, .95f,
-     5850, 1.6f},  // S2000: the same trick, up to nine thousand
-    {6,    {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0x2A, .08f, 820, 8000, 4.6f, .58f, 270, 1900, 1150, 4700, 158, .65f, 430, 1.05f, .02f, 2700, .018f, 11.8f,
-     .006f, 2.1f, .98f, 5800, 1.1f},  // NSX: a V6 right behind your head
+    {4,    {0, .25f, .5f, .75f}, 0, .10f, 900, 8400, 4.4f, .55f, 260, 1700, 1150, 3900, 190, .55f, 470, .62f, .03f, 2900, .014f, 10.6f, .010f, 1.9f, .90f,
+     5800, .75f},  // Type R: a small four that wakes up at 5800
+    {4,    {0, .25f, .5f, .75f}, 0, .08f, 880, 9000, 4.0f, .58f, 270, 1900, 1200, 4600, 172, .60f, 500, .62f, .03f, 3100, .022f, 12.4f, .008f, 2.0f, .90f,
+     5850, .75f},  // S2000: the same trick, up to nine thousand
+    {6,    {0, .1667f, .3333f, .5f, .6667f, .8333f}, 0x2A, .08f, 820, 8000, 4.6f, .58f, 270, 1900, 1150, 4700, 158, .65f, 430, .75f, .02f, 2700, .018f, 11.8f,
+     .006f, 2.1f, .92f, 5800, .60f},  // NSX: a V6 right behind your head
     {4,    {0, .25f, .5f, .75f}, 0, .11f, 800, 7400, 5.0f, .52f, 210, 1250, 900, 3000, 150, .65f, 390, .70f, .03f, 2500, .010f, 10.2f, .008f, 1.7f, .90f,
      5200, 1.0f},
-    {4,    {0, .25f, .5f, .75f}, 0, .15f, 1000, 8200, 5.6f, .64f, 250, 1900, 1150, 5000, 118, .95f, 420, 1.05f, .03f, 2600, .012f, 10.2f, .022f, 2.4f, 1.02f,
-     5400, 1.4f},  // tuned: a wide pipe and no patience
+    {4,    {0, .25f, .5f, .75f}, 0, .15f, 1000, 8200, 5.6f, .64f, 250, 1900, 1150, 5000, 118, .95f, 420, .68f, .03f, 2600, .012f, 10.2f, .022f, 2.4f, .92f,
+     5400, .70f},  // tuned: a wide pipe and no patience
     {4,   {0, .25f, .5f, .75f}, 0, .17f, 1250, 11500, 3.1f, .60f, 420, 3400, 1500, 7800, 250, .4f, 640, 1.0f, .03f, 3600, .030f, 7.9f, .010f, 2.8f,
      .92f},  // sport bike
     {2,  {0, .4375f}, 0,   .20f, 820,  5600, 8.8f,  .66f,  240,   1250, 900,  3100,
@@ -52649,11 +52650,11 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       continue;
     }
     const bool rearInLid = Hang::hatch(k) || k == VK_VAN;
-    const int swung = fabsf(o.door) > .01f ? (o.door > 0 ? VP_DOOR_FL : VP_DOOR_FR) : -1;
+    const int swung = fabsf(o.door) > .01f ? (o.door * driverSide(k) < 0 ? VP_DOOR_FL : VP_DOOR_FR) : -1;  // door: above 0 the driver's, below it the other
     auto place = [&](int i) {
       if (i == swung) {
         vec3 h = A.pivot[k][i];
-        return X * mTrans(h) * mQuat(qaxis({0, 1, 0}, -1.12f * o.door)) * mTrans(-h);
+        return X * mTrans(h) * mQuat(qaxis({0, 1, 0}, 1.12f * o.door * driverSide(k))) * mTrans(-h);
       }
       if (k == VK_NSX && L & VL_HEAD && (i == VP_LAMP_L || i == VP_LAMP_R)) {  // the lamps come up
         const vec3 h = A.pivot[k][i];
@@ -63114,8 +63115,9 @@ void Police::getOut(int i) {
     vec3 q = c.s().door;
     if (k & 1) q.z = -q.z;
     if (k > 1) q.x = -c.s().half.x - .7f, q.z = k == 2 ? -.4f : .4f;
+    const float out = q.z > 0 ? PI / 2 : -PI / 2;
     q = c.at(q);
-    int n = person(m.law ? c.kind == VK_POLICE ? AR_COP : AR_SWAT : AR_THUG, q, c.yaw() + (k & 1 ? PI / 2 : -PI / 2), m.weapon, i);
+    int n = person(m.law ? c.kind == VK_POLICE ? AR_COP : AR_SWAT : AR_THUG, q, c.yaw() + out, m.weapon, i);
     if (n < 0) {
       left++;
       continue;
@@ -65073,13 +65075,14 @@ struct Replay {
     bool car = q.cls == VC_CAR;
     const auto &f = carArt.info[o.kind];
     if (s.type == SH_CABIN) {
-      vec3 st = q.seat;
+      const vec3 st = q.seat;
+      const float w = driverSide(o.kind);
       if (s.v == 0)
-        e = {st.x + .98f, st.y + .46f, .16f}, a = {st.x - .3f, st.y + .56f, st.z * .9f};
+        e = {st.x + .98f, st.y + .46f, -.16f * w}, a = {st.x - .3f, st.y + .56f, st.z * .9f};
       else if (s.v == 1)
-        e = {st.x + .30f, st.y + .60f, -st.z + .12f}, a = {st.x + .06f, st.y + .55f, st.z};
+        e = {st.x + .30f, st.y + .60f, -st.z - .12f * w}, a = {st.x + .06f, st.y + .55f, st.z};
       else
-        e = {st.x - .30f, st.y + .64f, .03f}, a = {st.x + 2, st.y + .36f, -.04f};
+        e = {st.x - .30f, st.y + .64f, -.03f * w}, a = {st.x + 2, st.y + .36f, .04f * w};
       e.y = std::min(e.y, f.roofY - .16f);
     } else if (!car) {
       if (s.type == SH_NOSE)
