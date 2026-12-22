@@ -13,11 +13,12 @@
 //  Build & run (Linux, requires X11, OpenGL, ALSA and Cairo development headers):
 //
 //    clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lcairo
+//    For automatic HDR10 output, also install the Vulkan development headers and append -DGRIDLOCK_VULKAN_HDR -lvulkan.
 //    ./gridlock
 //
 //  Build & run (Windows 10/11, MinGW-w64 POSIX, x86-64):
 //
-//    g++ -std=c++17 -O2 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm
+//    g++ -std=c++17 -O2 -Wa,-mbig-obj gridlock.cpp -o gridlock.exe -static -mwindows -Wl,--stack,16777216 -lopengl32 -lgdi32 -lgdiplus -lole32 -lavrt -lwinmm -ld3d11 -ldxgi
 //    gridlock.exe
 //
 //  No external game assets. Every street, car, person, sign, sound and song
@@ -75,6 +76,10 @@
 #include <X11/XKBlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#ifdef GRIDLOCK_VULKAN_HDR
+#define VK_USE_PLATFORM_XLIB_KHR
+#include <vulkan/vulkan.h>
+#endif
 #undef Font
 #undef Window
 #undef Cursor
@@ -345,6 +350,11 @@ void show();
 void hide();
 void pump();
 void swap();
+bool hdrOpen(int w, int h);
+GLuint hdrBegin(int w, int h);
+bool hdrPresent();
+void hdrClose();
+float hdrPeakNits();
 void size(int &w, int &h);
 float dots();  // pixels per point of the screen the window is on
 double hertz();
@@ -1917,7 +1927,7 @@ static const char *FS_SKY = R"GLSL(
 in vec2 q; out vec4 o; uniform mat4 uIVP;
 float dens(vec2 p){ vec2 w=vec2(texture(uNoise,p*.7+.31).g,texture(uNoise,p*.7+.77).g)-.5; return texture(uNoise,p+w*.05).r*.72+texture(uNoise,p*3.1+w*.12+.4).r*.28; }
 void main(){ vec4 f=uIVP*vec4(q*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); vec3 c=skyCol(d); float s=dot(d,uSky.xyz),mu=max(s,0.),ms=max(dot(d,uMoon.xyz),0.);
-  if(uSky.w>.01&&d.y>0.){ vec3 a=abs(d); vec3 k=a.x>a.y&&a.x>a.z?vec3(d.yz/a.x,sign(d.x)):a.y>a.z?vec3(d.xz/a.y,sign(d.y)*2.):vec3(d.xy/a.z,sign(d.z)*3.); vec2 g=k.xy*95.,gi=floor(g); vec2 h=h22(gi+k.z*37.); float m=h21(gi+k.z*11.); float r=length(fract(g)-.2-.6*h),w=max((fwidth(g.x)+fwidth(g.y))*.55,.03); if(w<.8) c+=vec3(.85,.92,1.)*uSky.w*step(.95,m)*pow((m-.95)*20.,3.)*smoothstep(w,0.,r)*.30*smoothstep(.06,.55,d.y)*(.75+.25*sin(uTime*(2.+m*5.)+m*90.)); }      // stars, few of them over a lit city
+  if(uSky.w>.01&&d.y>0.){ vec3 a=abs(d); vec3 k=a.x>a.y&&a.x>a.z?vec3(d.yz/a.x,sign(d.x)):a.y>a.z?vec3(d.xz/a.y,sign(d.y)*2.):vec3(d.xy/a.z,sign(d.z)*3.); vec2 g=k.xy*95.,gi=floor(g); vec2 h=h22(gi+k.z*37.); float m=h21(gi+k.z*11.); float r=length(fract(g)-.2-.6*h),w=max((fwidth(g.x)+fwidth(g.y))*.55,.03); if(w<.8) c+=vec3(.85,.92,1.)*uSky.w*pow(max(0.,(m-.95)*20.),3.)*smoothstep(w,0.,r)*.30*smoothstep(.06,.55,d.y)*(.75+.25*sin(uTime*(2.+m*5.)+m*90.)); }      // stars, few of them over a lit city
   if(uMoon.w>.001){ float md=smoothstep(.99990,.99994,ms); vec3 mx=normalize(cross(uMoon.xyz,vec3(0,1,0))),my=cross(mx,uMoon.xyz); vec2 mp=vec2(dot(d,mx),dot(d,my))*70.; float mr=.72+.5*(nsl(mp*.11+.2,1.)-.5)-.35*smoothstep(.5,.62,nsl(mp*.05+.6,1.)); c+=uMoon.w*(vec3(1.,.96,.88)*md*mr*1.6+vec3(.20,.24,.34)*(pow(ms,900.)*.30+pow(ms,60.)*.05)); }
   if(d.y>.004){ vec2 p=d.xz/(d.y+.11); vec2 e=normalize(uSky.xz+1e-5);
     float ci=texture(uNoise,vec2(dot(p,vec2(.8,.6))*.012,dot(p,vec2(-.6,.8))*.060)+uTime*.0002).r; c=mix(c,uPal[12].rgb*.74+uPal[14].rgb*.53*mu*mu,smoothstep(.52,.80,ci)*.34*smoothstep(.05,.3,d.y));                          // high streaks
@@ -1984,7 +1994,10 @@ void main(){ float m=textureLod(uTex,q,0.).a; if(m<.004){ o=vec4(0.); return; } 
   o=vec4(c*m,m); }
 )GLSL";
 static const char *FS_SSRMIX = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uSsr,uZ; void main(){ float m=textureLod(uTex,q,0.).a; if(m<.004) discard; vec2 e=1./vec2(textureSize(uSsr,0)); float z=texture(uZ,q).r; vec4 s=vec4(0.); float w=1e-4; for(int y=0;y<4;y++)for(int x=0;x<4;x++){ vec2 u=q+(vec2(x,y)-1.5)*1.25*e; vec4 t=texture(uSsr,u); float k=step(.004,t.a)/((1.+abs(texture(uZ,u).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35)); s+=t*k; w+=k; } o=vec4(s.rgb/max(s.a,1e-4)*m,0.); }
+in vec2 q; out vec4 o; uniform sampler2D uSsr,uZ;
+// The full-resolution destination alpha is already applied by blending.
+// Never sample it while it is attached to the draw framebuffer.
+void main(){ float m=textureLod(uSsr,q,0.).a; if(m<.004) discard; vec2 e=1./vec2(textureSize(uSsr,0)); float z=texture(uZ,q).r; vec4 s=vec4(0.); for(int y=0;y<4;y++)for(int x=0;x<4;x++){ vec2 u=q+(vec2(x,y)-1.5)*1.25*e; vec4 t=texture(uSsr,u); float k=step(.004,t.a)/((1.+abs(texture(uZ,u).r-z)*.6)*(1.+lum(t.rgb)*uExp*.35)); s+=t*k; } o=vec4(s.rgb/max(s.a,1e-4)*m,0.); }
 )GLSL";
 // Light scattered by the air between the eye and what it sees, half size: halos around lamps and the beams of headlights. uL: place and beam (cosine of its
 // half angle, 0 all round), colour, direction of each of the strongest lights in view.
@@ -2023,7 +2036,7 @@ static const char *FS_UP = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=texture(uTex,q).rgb*4.; c+=(texture(uTex,q+vec2(e.x,0)).rgb+texture(uTex,q-vec2(e.x,0)).rgb+texture(uTex,q+vec2(0,e.y)).rgb+texture(uTex,q-vec2(0,e.y)).rgb)*2.; c+=texture(uTex,q+e).rgb+texture(uTex,q-e).rgb+texture(uTex,q+vec2(e.x,-e.y)).rgb+texture(uTex,q+vec2(-e.x,e.y)).rgb; o=vec4(c/16.,1.); }
 )GLSL";
 static const char *FS_POST = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uHeadroom;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
@@ -2035,11 +2048,23 @@ void main(){ vec2 u=q; float t=uTime;
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
   c+=texture(uBloom,u).rgb*.065*(1.+.7*uVhs)*mix(1.,1.5,uNight);
   c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.24*uSunS.z;
-  c=aces(c*uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs)); c=pow(c,vec3(1./2.2));
+  vec3 exposed=c*uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs);
+  exposed=clamp(mix(exposed,vec3(0.),isnan(exposed)),0.,65504.);
+  c=pow(aces(exposed),vec3(1./2.2));
   float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,uSat*mix(1.,.45+.55*smoothstep(.02,.32,l),uNight)); c=mix(c,c*c*(3.-2.*c),.24*(1.-.45*uNight)); c*=mix(mix(vec3(1.005,1.,.995),vec3(.97,1.,1.05),uNight),vec3(1.035,1.0,.945),smoothstep(.12,.80,l)); c+=vec3(.012,.008,.004)*(1.-l)*(1.-uNight);
   vec2 vq=q-.5; c*=1.-dot(vq,vq)*(.50+.22*uVhs); 
   if(uVhs>.01){ float ln=.5+.5*sin(q.y*uRes.y*PI*.5); c*=1.-.05*uVhs*ln; c=mix(c,c*vec3(1.03,1.,.95)+vec3(.012,.010,.022),uVhs); c+=(h21(gl_FragCoord.xy+floor(t*30.)*7.)-.5)*.045*uVhs; }
-  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*.012; o=vec4(c*uFade,1.); }
+  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*.012;
+  if(uHeadroom>1.){
+    // Leave diffuse tones and the overlay at paper white. Roll the scene
+    // highlights toward the display peak with a single gain for all channels.
+    vec3 h=max(exposed-.85,vec3(0.));
+    float high=max(max(h.r,h.g),h.b), extra=uHeadroom-1.;
+    h*=high/(high+.55);
+    float gain=extra/(extra+max(max(h.r,h.g),h.b));
+    c=pow(pow(clamp(c,0.,1.),vec3(2.2))+gain*h*(1.-dot(vq,vq)*.5),vec3(1./2.2));
+  }
+  o=vec4(c*uFade,1.); }
 )GLSL";
 
 static const char *VS_UI = R"GLSL(
@@ -2869,6 +2894,9 @@ struct Renderer {
   std::vector<Puddle> pud;
   vec4 rip[8];
   const float nearZ = .16f, farZ = 6000;
+  int outputMode = 0;   // SDR, scRGB, HDR10
+  bool allowHDR = true;
+  float headroom = 1;  // peak display luminance divided by paper white
   FrameU fr;
   std::vector<PartV> parts;
   struct Inst {
@@ -3846,7 +3874,7 @@ struct Renderer {
     fr.rainP = {fr.envA.x * smooth(.2f, .45f, v.vhs) * .9f, 0, 0, 0};
     const float plane = mirrorPlane(v.eye, fwd);
     int rc[4];
-    const bool mirror = mirrorRect(VP, v.eye, rc) && !lite;
+    const bool mirror = !lite && mirrorRect(VP, v.eye, rc);
     mat4 M;
     M.m[5] = -1;
     M.m[13] = 2 * plane;
@@ -3862,8 +3890,9 @@ struct Renderer {
     if (any)
       for (int k = 0; k < 3; k++) inThin[k] = pick(view, v.eye, px, 0, 1e9f, nullptr, k + 1);
     if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 3, 0, 130);
+    const bool skipFar = lit && !redo[2] && (farTurn = !farTurn);
     if (lit)
-      for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
+      for (int c = 0; c < (skipFar ? 2 : 3); c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
     if (!iv.empty()) glBufferData(GL_ARRAY_BUFFER, iv.size() * sizeof(InstV), iv.data(), GL_STREAM_DRAW);
     tex(TU_DEF, GL_TEXTURE_2D, defTex);
@@ -3907,7 +3936,7 @@ struct Renderer {
           glClear(GL_DEPTH_BUFFER_BIT);
           cast(M_, true, nullptr, TX(c));
         }
-        if (c == 2 && !redo[2] && (farTurn = !farTurn)) continue;  // what moves more than fifty metres away may do so every other picture
+        if (c == 2 && skipFar) continue;  // what moves more than fifty metres away may do so every other picture
         glBindFramebuffer(GL_READ_FRAMEBUFFER, keepFb[c - 1]);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, smFb[c]);
         glBlitFramebuffer(0, 0, SM, SM, 0, 0, SM, SM, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
@@ -3956,7 +3985,7 @@ struct Renderer {
         Prog &p = pr[f];
         common(p, cam, w, h);
         p.m("uVP", vp);
-        p.f("uPlane", plane);
+        p.f("uPlane", mirror ? plane : -10000.f);
         p.f("uGust", gTime);
         solidSides(f, pr == low);
         play(f);
@@ -4165,6 +4194,7 @@ struct Renderer {
     post.f("uFocus", v.focus);
     post.f("uFade", v.fade);
     post.f("uSat", v.sat);
+    post.f("uHeadroom", headroom);
     post.f("uNear", nearZ);
     post.f("uFar", farZ);
     tri();
@@ -4174,6 +4204,71 @@ struct Renderer {
   int roofVer = -1;
 };
 static Renderer R;
+
+// Display-referred Rec.709, with extra range above the white of the menu.
+// Both presentation APIs take their first row at the top. Only the Linux
+// swapchain needs PQ and a change of primaries. Windows composes linear scRGB.
+static const char *FS_DISPLAY = R"GLSL(
+out vec4 o; uniform sampler2D uTex; uniform int uMode; uniform float uWhite,uPeak;
+vec3 pq(vec3 nits){
+  const float m1=2610./16384.,m2=2523./32.,c1=3424./4096.,c2=2413./128.,c3=2392./128.;
+  vec3 p=pow(nits*.0001,vec3(m1));
+  return pow((c1+c2*p)/(1.+c3*p),vec3(m2));
+}
+void main(){
+  ivec2 at=ivec2(gl_FragCoord.xy);
+  if(uMode!=0) at.y=textureSize(uTex,0).y-1-at.y;
+  vec3 c=texelFetch(uTex,at,0).rgb;
+  c=mix(c,vec3(0.),isnan(c));
+  c=mix(c,vec3(0.),isinf(c));
+  if(uMode==0){ o=vec4(clamp(c,0.,1.),1.); return; }
+  vec3 nits=min(pow(max(c,vec3(0.)),vec3(2.2))*uWhite,vec3(uPeak));
+  if(uMode==1){ o=vec4(nits/80.,1.); return; }
+  const mat3 to2020=mat3(.62740390,.06909729,.01639144,
+                         .32928304,.91954040,.08801331,
+                         .04331306,.01136231,.89559525);
+  o=vec4(pq(to2020*nits),1.);
+}
+)GLSL";
+
+struct DisplayMap {
+  Target canvas;
+  Prog finish;
+  bool prepare(int w, int h) {
+    if (w <= 0 || h <= 0) return false;
+    if (canvas.fb && w == canvas.w && h == canvas.h) return true;
+    if (!finish.id) finish = makeProg("HDR output", VS_FULL, FS_DISPLAY, "", false, false);
+    Renderer::freeTarget(canvas);
+    canvas = Renderer::makeTarget(w, h, GL_RGBA16F, false);
+    const bool ready = canvas.fb && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!ready) Renderer::freeTarget(canvas);
+    return ready;
+  }
+  void output(GLuint fb, int mode, float white, float peak) {
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glViewport(0, 0, canvas.w, canvas.h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_FRAMEBUFFER_SRGB);
+    glBindVertexArray(R.emptyVao);
+    finish.use();
+    finish.i("uMode", mode);
+    finish.f("uWhite", white);
+    finish.f("uPeak", peak);
+    Renderer::tex(TU_A, GL_TEXTURE_2D, canvas.tex);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  }
+  void close() {
+    Renderer::freeTarget(canvas);
+    if (finish.id) glDeleteProgram(finish.id);
+    finish = Prog();
+  }
+};
+
 // ============================================================================
 //  3. SIGNAGE + TEXT
 //     Core Graphics paints every shop sign, poster and tag into one atlas at
@@ -74931,6 +75026,549 @@ struct Pacer {
 };
 
 #ifndef GAME_TEST
+#if defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR)
+// GLX does not label a window as PQ. Only hand presentation to Vulkan if the
+// window system (e.g. Gamescope) explicitly offers a 10-bit HDR10 swapchain.
+// GL writes the final, top-down BT.2020/PQ picture directly into GPU memory
+// shared with Vulkan. No staging, readback or swapchain pixels on the CPU.
+struct LinuxHDR {
+  float peakNits = 1000;
+  VkInstance instance{};
+  VkSurfaceKHR surface{};
+  VkPhysicalDevice gpu{};
+  VkDevice device{};
+  uint32_t family = 0;
+  VkQueue queue{};
+  PFN_vkGetMemoryFdKHR memoryFd = nullptr;
+  PFN_vkGetSemaphoreFdKHR semaphoreFd = nullptr;
+  PFN_vkSetHdrMetadataEXT setMetadata = nullptr;
+  VkCommandPool pool{};
+  VkSwapchainKHR chain{};
+  VkExtent2D extent{};
+  std::vector<VkImage> images;
+  std::vector<VkSemaphore> shown;  // one per swapchain image, reused only after reacquiring that image
+  struct Link {
+    VkSemaphore vk{};
+    GLuint gl = 0;
+  };
+  struct Frame {
+    VkImage image{};
+    VkDeviceMemory memory{};
+    GLuint storage = 0, tex = 0, fb = 0;
+    Link toGL, toVk;
+    VkSemaphore acquired{};
+    VkCommandBuffer cmd{};
+    VkFence idle{};
+  } frames[2];
+  int width = 0, height = 0, slot = 0;
+  bool drawing = false, obsolete = false;
+  static constexpr VkFormat format = VK_FORMAT_R16G16B16A16_SFLOAT;
+  static constexpr auto memType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+  static constexpr auto semType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+
+  template <class T> static T info(VkStructureType type) {
+    T t{};
+    t.sType = type;
+    return t;
+  }
+  // A failed Vulkan create call can leave its output undefined. Only keep
+  // valid handles, so partial initialization can use the normal cleanup.
+  template <class Fn, class Parent, class Params, class Handle>
+  static bool make(Fn fn, Parent parent, const Params &params, Handle &out) {
+    Handle h{};
+    if (fn(parent, &params, nullptr, &h) != VK_SUCCESS) return false;
+    out = h;
+    return true;
+  }
+  bool init(Display *display, X11Window window) {
+    GLint n = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+    for (auto name : {"GL_EXT_memory_object", "GL_EXT_memory_object_fd", "GL_EXT_semaphore", "GL_EXT_semaphore_fd"}) {
+      int i = 0;
+      while (i < n && strcmp((const char *)glGetStringi(GL_EXTENSIONS, i), name)) ++i;
+      if (i == n) return false;
+    }
+    // Opaque FDs can only cross APIs on the same physical device and driver.
+    GLubyte id[GL_UUID_SIZE_EXT], driver[GL_UUID_SIZE_EXT];
+    glGetIntegerv(GL_NUM_DEVICE_UUIDS_EXT, &n);
+    if (n != 1) return false;
+    glGetUnsignedBytei_vEXT(GL_DEVICE_UUID_EXT, 0, id);
+    glGetUnsignedBytevEXT(GL_DRIVER_UUID_EXT, driver);
+    if (glGetError()) return false;
+    const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_XLIB_SURFACE_EXTENSION_NAME, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME};
+    auto app = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
+    app.pApplicationName = "Gridlock '02";
+    app.apiVersion = VK_API_VERSION_1_1;
+    auto ci = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
+    ci.pApplicationInfo = &app;
+    ci.enabledExtensionCount = 3;
+    ci.ppEnabledExtensionNames = extensions;
+    VkInstance created{};
+    if (vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return false;
+    instance = created;
+    auto xs = info<VkXlibSurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR);
+    xs.dpy = display;
+    xs.window = window;
+    if (!make(vkCreateXlibSurfaceKHR, instance, xs, surface)) return false;
+    uint32_t count = 0;
+    if (vkEnumeratePhysicalDevices(instance, &count, nullptr) != VK_SUCCESS || !count) return false;
+    std::vector<VkPhysicalDevice> devices(count);
+    if (vkEnumeratePhysicalDevices(instance, &count, devices.data()) != VK_SUCCESS) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+      auto ids = info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
+      auto p = info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
+      p.pNext = &ids;
+      vkGetPhysicalDeviceProperties2(devices[i], &p);
+      if (p.properties.apiVersion >= VK_API_VERSION_1_1 && !memcmp(id, ids.deviceUUID, sizeof id) && !memcmp(driver, ids.driverUUID, sizeof driver)) {
+        gpu = devices[i];
+        break;
+      }
+    }
+    if (!gpu) return false;
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
+    std::vector<VkQueueFamilyProperties> families(count);
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, families.data());
+    for (family = 0; family < count; ++family) {
+      VkBool32 can = VK_FALSE;
+      if ((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+          vkGetPhysicalDeviceSurfaceSupportKHR(gpu, family, surface, &can) == VK_SUCCESS && can) break;
+    }
+    if (family == count || vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr) != VK_SUCCESS) return false;
+    std::vector<VkExtensionProperties> ex(count);
+    if (vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, ex.data()) != VK_SUCCESS) return false;
+    const char *need[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
+                          VK_EXT_HDR_METADATA_EXTENSION_NAME};
+    unsigned enabled = 0;
+    for (auto name : need) {
+      if (std::none_of(ex.begin(), ex.end(), [&](const auto &e) { return !strcmp(e.extensionName, name); })) break;
+      ++enabled;
+    }
+    if (enabled < 3) return false;
+    auto sem = info<VkPhysicalDeviceExternalSemaphoreInfo>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO);
+    auto props = info<VkExternalSemaphoreProperties>(VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES);
+    sem.handleType = semType;
+    vkGetPhysicalDeviceExternalSemaphoreProperties(gpu, &sem, &props);
+    if (!(props.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT)) return false;
+    const float priority = 1;
+    auto q = info<VkDeviceQueueCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO);
+    q.queueFamilyIndex = family;
+    q.queueCount = 1;
+    q.pQueuePriorities = &priority;
+    auto di = info<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
+    di.queueCreateInfoCount = 1;
+    di.pQueueCreateInfos = &q;
+    di.enabledExtensionCount = enabled;
+    di.ppEnabledExtensionNames = need;
+    if (!make(vkCreateDevice, gpu, di, device)) return false;
+    vkGetDeviceQueue(device, family, 0, &queue);
+    memoryFd = (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(device, "vkGetMemoryFdKHR");
+    semaphoreFd = (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(device, "vkGetSemaphoreFdKHR");
+    if (enabled == 4) setMetadata = (PFN_vkSetHdrMetadataEXT)vkGetDeviceProcAddr(device, "vkSetHdrMetadataEXT");
+    return memoryFd && semaphoreFd;
+  }
+  bool link(Link &s) {
+    auto exp = info<VkExportSemaphoreCreateInfo>(VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO);
+    exp.handleTypes = semType;
+    auto ci = info<VkSemaphoreCreateInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
+    ci.pNext = &exp;
+    if (!make(vkCreateSemaphore, device, ci, s.vk)) return false;
+    auto get = info<VkSemaphoreGetFdInfoKHR>(VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR);
+    get.semaphore = s.vk;
+    get.handleType = semType;
+    int fd = -1;
+    glGenSemaphoresEXT(1, &s.gl);
+    if (glGetError() || semaphoreFd(device, &get, &fd) != VK_SUCCESS) return false;
+    glImportSemaphoreFdEXT(s.gl, GL_HANDLE_TYPE_OPAQUE_FD_EXT, fd);
+    if (!glGetError()) return true;  // GL takes ownership of fd on success
+    ::close(fd);
+    return false;
+  }
+  bool share(Frame &f) {
+    VkFormatProperties formatProps;
+    vkGetPhysicalDeviceFormatProperties(gpu, format, &formatProps);
+    if (!(formatProps.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) return false;
+    // The GL texture can be viewed in other formats and used as a sampler,
+    // render target or storage image. Request matching Vulkan usage flags.
+    auto ext = info<VkPhysicalDeviceExternalImageFormatInfo>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO);
+    ext.handleType = memType;
+    auto query = info<VkPhysicalDeviceImageFormatInfo2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2);
+    query.pNext = &ext;
+    query.format = format;
+    query.type = VK_IMAGE_TYPE_2D;
+    query.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+    query.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+    if (formatProps.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) query.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+    auto external = info<VkExternalImageFormatProperties>(VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES);
+    auto caps = info<VkImageFormatProperties2>(VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2);
+    caps.pNext = &external;
+    if (vkGetPhysicalDeviceImageFormatProperties2(gpu, &query, &caps) != VK_SUCCESS ||
+        (uint32_t)width > caps.imageFormatProperties.maxExtent.width || (uint32_t)height > caps.imageFormatProperties.maxExtent.height ||
+        !(external.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)) return false;
+    auto shared = info<VkExternalMemoryImageCreateInfo>(VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);
+    shared.handleTypes = memType;
+    auto ci = info<VkImageCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO);
+    ci.pNext = &shared;
+    ci.format = query.format;
+    ci.flags = query.flags;
+    ci.imageType = query.type;
+    ci.usage = query.usage;
+    ci.extent = {(uint32_t)width, (uint32_t)height, 1};
+    ci.mipLevels = ci.arrayLayers = 1;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    if (!make(vkCreateImage, device, ci, f.image)) return false;
+    VkMemoryRequirements req;
+    VkPhysicalDeviceMemoryProperties mem;
+    vkGetImageMemoryRequirements(device, f.image, &req);
+    vkGetPhysicalDeviceMemoryProperties(gpu, &mem);
+    auto dedicated = info<VkMemoryDedicatedAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);
+    dedicated.image = f.image;
+    auto exp = info<VkExportMemoryAllocateInfo>(VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
+    exp.pNext = &dedicated;
+    exp.handleTypes = memType;
+    auto alloc = info<VkMemoryAllocateInfo>(VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
+    alloc.pNext = &exp;
+    alloc.allocationSize = req.size;
+    auto &i = alloc.memoryTypeIndex;
+    for (; i < mem.memoryTypeCount; ++i)
+      if ((req.memoryTypeBits & (1u << i)) && (mem.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) break;
+    if (i == mem.memoryTypeCount || !make(vkAllocateMemory, device, alloc, f.memory) ||
+        vkBindImageMemory(device, f.image, f.memory, 0) != VK_SUCCESS) return false;
+    const GLint yes = GL_TRUE;
+    glCreateMemoryObjectsEXT(1, &f.storage);
+    glMemoryObjectParameterivEXT(f.storage, GL_DEDICATED_MEMORY_OBJECT_EXT, &yes);
+    auto get = info<VkMemoryGetFdInfoKHR>(VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
+    get.memory = f.memory;
+    get.handleType = memType;
+    int fd = -1;
+    if (glGetError() || memoryFd(device, &get, &fd) != VK_SUCCESS) return false;
+    glImportMemoryFdEXT(f.storage, req.size, GL_HANDLE_TYPE_OPAQUE_FD_EXT, fd);
+    if (glGetError()) {
+      ::close(fd);
+      return false;
+    }
+    GLint oldTex, oldFb;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTex);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldFb);
+    glGenTextures(1, &f.tex);
+    glBindTexture(GL_TEXTURE_2D, f.tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_OPTIMAL_TILING_EXT);
+    glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, GL_RGBA16F, width, height, f.storage, 0);
+    glGenFramebuffers(1, &f.fb);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, f.fb);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f.tex, 0);
+    bool ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldFb);
+    glBindTexture(GL_TEXTURE_2D, oldTex);
+    return !glGetError() && ok;
+  }
+  // The first submission only gives GL the image. Subsequent submissions
+  // acquire its written pixels, blit them to the acquired surface image, then
+  // return ownership to GL. The two directions have separate binary signals.
+  bool submit(Frame &f, bool first, uint32_t image = 0) {
+    auto start = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+    start.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vkBeginCommandBuffer(f.cmd, &start) != VK_SUCCESS) return false;
+    auto src = info<VkImageMemoryBarrier>(VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER);
+    src.image = f.image;
+    src.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    auto dst = src;
+    dst.srcQueueFamilyIndex = dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    const auto read = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    if (!first) {
+      src.srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+      src.dstQueueFamilyIndex = family;
+      src.oldLayout = src.newLayout = read;
+      src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+      dst.image = images[image];
+      dst.newLayout = write;
+      dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      VkImageMemoryBarrier acquire[] = {src, dst};
+      vkCmdPipelineBarrier(f.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, acquire);
+      VkImageBlit blit{};
+      blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      blit.srcOffsets[1] = {width, height, 1};
+      blit.dstOffsets[1] = {(int)extent.width, (int)extent.height, 1};
+      vkCmdBlitImage(f.cmd, f.image, read, dst.image, write, 1, &blit, VK_FILTER_NEAREST);
+      dst.oldLayout = write;
+      dst.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+      dst.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      dst.dstAccessMask = 0;
+    }
+    src.srcQueueFamilyIndex = family;
+    src.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+    src.oldLayout = first ? VK_IMAGE_LAYOUT_UNDEFINED : read;
+    src.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    src.srcAccessMask = first ? 0 : VK_ACCESS_TRANSFER_READ_BIT;
+    src.dstAccessMask = 0;
+    VkImageMemoryBarrier release[] = {src, dst};
+    vkCmdPipelineBarrier(f.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, first ? 1 : 2, release);
+    if (vkEndCommandBuffer(f.cmd) != VK_SUCCESS) return false;
+    VkSemaphore waits[] = {f.acquired, f.toVk.vk}, signals[] = {f.toGL.vk, first ? VK_NULL_HANDLE : shown[image]};
+    VkPipelineStageFlags stages[] = {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT};
+    auto sub = info<VkSubmitInfo>(VK_STRUCTURE_TYPE_SUBMIT_INFO);
+    sub.commandBufferCount = 1;
+    sub.pCommandBuffers = &f.cmd;
+    sub.waitSemaphoreCount = first ? 0 : 2;
+    sub.pWaitSemaphores = waits;
+    sub.pWaitDstStageMask = stages;
+    sub.signalSemaphoreCount = first ? 1 : 2;
+    sub.pSignalSemaphores = signals;
+    return vkQueueSubmit(queue, 1, &sub, f.idle) == VK_SUCCESS;
+  }
+  void release() {
+    if (!device) return;
+    glFinish();
+    vkDeviceWaitIdle(device);
+    vkDestroyCommandPool(device, pool, nullptr);
+    pool = {};
+    for (auto &f : frames) {
+      if (f.fb) glDeleteFramebuffers(1, &f.fb);
+      if (f.tex) glDeleteTextures(1, &f.tex);
+      if (f.storage) glDeleteMemoryObjectsEXT(1, &f.storage);
+      for (auto s : {f.toGL, f.toVk}) {
+        if (s.gl) glDeleteSemaphoresEXT(1, &s.gl);
+        vkDestroySemaphore(device, s.vk, nullptr);
+      }
+      vkDestroyFence(device, f.idle, nullptr);
+      vkDestroySemaphore(device, f.acquired, nullptr);
+      vkDestroyImage(device, f.image, nullptr);
+      vkFreeMemory(device, f.memory, nullptr);
+      f = {};
+    }
+    for (auto s : shown) vkDestroySemaphore(device, s, nullptr);
+    shown.clear();
+    images.clear();
+    vkDestroySwapchainKHR(device, chain, nullptr);
+    chain = {};
+    drawing = obsolete = false;
+    width = height = slot = 0;
+  }
+  bool resize(int w, int h) {
+    if (chain) release();
+    VkSurfaceCapabilitiesKHR caps;
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps) != VK_SUCCESS ||
+        !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || !(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
+    extent = caps.currentExtent;
+    if (extent.width == UINT32_MAX) extent = {(uint32_t)w, (uint32_t)h};
+    if (!extent.width || !extent.height) return false;
+    uint32_t n = 0;
+    if (vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, nullptr) != VK_SUCCESS || !n) return false;
+    std::vector<VkSurfaceFormatKHR> formats(n);
+    if (vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, formats.data()) != VK_SUCCESS) return false;
+    auto ci = info<VkSwapchainCreateInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
+    ci.surface = surface;
+    ci.minImageCount = std::max(caps.minImageCount, 3u);
+    if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
+    ci.imageColorSpace = VK_COLOR_SPACE_HDR10_ST2084_EXT;
+    for (auto s : formats) {
+      if (s.colorSpace != ci.imageColorSpace || (s.format != VK_FORMAT_A2B10G10R10_UNORM_PACK32 && s.format != VK_FORMAT_A2R10G10B10_UNORM_PACK32)) continue;
+      VkFormatProperties props;
+      vkGetPhysicalDeviceFormatProperties(gpu, s.format, &props);
+      if (props.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) {
+        ci.imageFormat = s.format;
+        break;
+      }
+    }
+    if (!ci.imageFormat) return false;
+    ci.imageExtent = extent;
+    ci.imageArrayLayers = 1;
+    ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.preTransform = caps.currentTransform;
+    ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    ci.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    ci.clipped = VK_TRUE;
+    if (!make(vkCreateSwapchainKHR, device, ci, chain)) return false;
+    if (setMetadata) {
+      auto m = info<VkHdrMetadataEXT>(VK_STRUCTURE_TYPE_HDR_METADATA_EXT);
+      m.displayPrimaryRed = {.708f, .292f};
+      m.displayPrimaryGreen = {.17f, .797f};
+      m.displayPrimaryBlue = {.131f, .046f};
+      m.whitePoint = {.3127f, .329f};
+      m.maxLuminance = m.maxContentLightLevel = peakNits;
+      m.minLuminance = .005f;
+      setMetadata(device, 1, &chain, &m);
+    }
+    if (vkGetSwapchainImagesKHR(device, chain, &n, nullptr) != VK_SUCCESS || !n) return false;
+    images.resize(n);
+    if (vkGetSwapchainImagesKHR(device, chain, &n, images.data()) != VK_SUCCESS) return false;
+    auto sem = info<VkSemaphoreCreateInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
+    shown.resize(n);
+    for (auto &s : shown)
+      if (!make(vkCreateSemaphore, device, sem, s)) return false;
+    auto p = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+    p.queueFamilyIndex = family;
+    p.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    if (!make(vkCreateCommandPool, device, p, pool)) return false;
+    auto cmd = info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+    cmd.commandPool = pool;
+    cmd.commandBufferCount = 1;
+    auto fence = info<VkFenceCreateInfo>(VK_STRUCTURE_TYPE_FENCE_CREATE_INFO);
+    width = w;
+    height = h;
+    for (auto &f : frames)
+      if (vkAllocateCommandBuffers(device, &cmd, &f.cmd) != VK_SUCCESS || !make(vkCreateFence, device, fence, f.idle) ||
+          !make(vkCreateSemaphore, device, sem, f.acquired) || !link(f.toGL) || !link(f.toVk) || !share(f) || !submit(f, true)) return false;
+    return true;
+  }
+  void close() {
+    release();
+    if (device) vkDestroyDevice(device, nullptr);
+    if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
+    if (instance) vkDestroyInstance(instance, nullptr);
+    const float peak = peakNits;
+    *this = LinuxHDR();
+    peakNits = peak;
+  }
+  bool open(Display *display, X11Window window, int w, int h) {
+    if (instance) close();
+    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) return true;
+    close();
+    return false;
+  }
+  GLuint begin(int w, int h) {
+    if (!device || drawing || w <= 0 || h <= 0) return 0;
+    if ((obsolete || width != w || height != h) && !resize(w, h)) return 0;
+    auto &f = frames[slot];
+    if (vkWaitForFences(device, 1, &f.idle, VK_TRUE, 2000000000) != VK_SUCCESS || vkResetFences(device, 1, &f.idle) != VK_SUCCESS) return 0;
+    const GLenum layout = GL_LAYOUT_COLOR_ATTACHMENT_EXT;
+    glWaitSemaphoreEXT(f.toGL.gl, 0, nullptr, 1, &f.tex, &layout);
+    if (glGetError()) return 0;
+    drawing = true;
+    return f.fb;
+  }
+  bool present() {
+    if (!drawing) return false;
+    drawing = false;
+    auto &f = frames[slot];
+    slot ^= 1;
+    const GLenum layout = GL_LAYOUT_TRANSFER_SRC_EXT;
+    glSignalSemaphoreEXT(f.toVk.gl, 0, nullptr, 1, &f.tex, &layout);
+    if (glGetError()) return false;  // never submit a wait if GL could not signal
+    uint32_t next;
+    VkResult r = vkAcquireNextImageKHR(device, chain, 2000000000, f.acquired, VK_NULL_HANDLE, &next);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+      obsolete = true;
+      return true;  // the window just changed, recreate on the next frame
+    }
+    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return false;
+    if (!submit(f, false, next)) return false;
+    auto pi = info<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &shown[next];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &chain;
+    pi.pImageIndices = &next;
+    r = vkQueuePresentKHR(queue, &pi);
+    obsolete = r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
+    return r == VK_SUCCESS || obsolete;
+  }
+};
+#endif
+
+#if defined(_WIN32) || defined(__linux__)
+// Presentation is an optional last pass. Preserve a complete SDR route through
+// the original window, including on an interop failure halfway through a frame.
+struct DesktopOutput {
+#if defined(_WIN32) || defined(GRIDLOCK_VULKAN_HDR)
+  DisplayMap map;
+  float white = 203, peak = 1000;
+  bool probed = false;
+#ifdef __linux__
+  LinuxHDR hdr;
+#endif
+  static float nits(const char *key, float fallback, float low, float high) {
+    const char *s = getenv(key);
+    if (!s || !*s) return fallback;
+    char *end;
+    const float f = strtof(s, &end);
+    return !*end && f >= low && f <= high ? f : fallback;
+  }
+  void close() {
+#ifdef _WIN32
+    plat::hdrClose();
+#else
+    hdr.close();
+#endif
+    map.close();
+    R.headroom = 1;
+    R.outputMode = 0;
+    probed = false;
+  }
+  template <class WindowType> GLuint begin(const WindowType &window) {
+    const int w = window.pw, h = window.ph;
+    R.headroom = 1;
+    R.outputMode = 0;
+    if (!R.allowHDR) {
+      if (probed) close();
+      return 0;
+    }
+#ifdef _WIN32
+    probed = true;
+    if (!plat::hdrOpen(w, h)) {
+      if (map.canvas.fb) map.close();
+      return 0;
+    }
+    const float display = plat::hdrPeakNits();
+    peak = nits("GRIDLOCK_HDR_PEAK", display >= 250 ? display : 1000, 250, 10000);
+    R.outputMode = 1;
+#else
+    if (!probed) {
+      probed = true;
+      hdr.peakNits = peak = nits("GRIDLOCK_HDR_PEAK", 1000, 250, 10000);
+      if (hdr.open(window.dpy, window.win, w, h))
+        fprintf(stderr, "Linux HDR10 active, %d x %d, peak %.0f nits.\n", w, h, peak);
+      else
+        fprintf(stderr, "No compatible HDR10 surface or shared GL/Vulkan device. Using SDR.\n");
+    }
+    if (!hdr.device) return 0;
+    R.outputMode = 2;
+#endif
+    white = std::min(nits("GRIDLOCK_PAPER_WHITE", 203, 80, 500), peak * .9f);
+    if (!map.prepare(w, h)) {
+      close();
+      probed = true;
+      return 0;
+    }
+    R.headroom = peak / white;
+    return map.canvas.fb;
+  }
+  bool present() {
+    if (!R.outputMode) return false;
+#ifdef _WIN32
+    const GLuint fb = plat::hdrBegin(map.canvas.w, map.canvas.h);
+#else
+    const GLuint fb = hdr.begin(map.canvas.w, map.canvas.h);
+#endif
+    if (fb) {
+      map.output(fb, R.outputMode, white, peak);
+#ifdef _WIN32
+      if (plat::hdrPresent()) return true;
+#else
+      if (hdr.present()) return true;
+#endif
+    }
+    map.output(0, 0, white, peak);
+    fprintf(stderr, "HDR presentation failed. Returning to SDR.\n");
+#ifdef _WIN32
+    // hdrPresent and hdrBegin release failed resources and remember the display.
+    map.close();
+    R.outputMode = 0;
+    R.headroom = 1;
+#else
+    close();
+    probed = true;
+#endif
+    return false;
+  }
+#else
+  void close() {}
+  template <class WindowType> GLuint begin(const WindowType &) { return 0; }
+  bool present() { return false; }
+#endif
+};
+#endif
+
 #ifdef __APPLE__
 // ---- Cocoa, spoken through the Objective-C runtime --------------------------
 template <class Ret, class... A>
@@ -75384,6 +76022,7 @@ int main() {
 struct Window {
   Held held;
   Pacer pace;
+  DesktopOutput output;
   bool quit = false, ready = false, fresh = true, grabbed = false, busy = false, menus = true;  // as in the Cocoa window
   int pw = 1, ph = 1;
   float scale = 1;
@@ -75421,6 +76060,7 @@ struct Window {
     done = true;
     saves.quit();
     grab(false);
+    output.close();
     plat::hide();
     snd.stop();
     W.shut();
@@ -75511,7 +76151,7 @@ struct Window {
       if (t = plat::now(); t < due) plat::nap(due - t);
       t = plat::now();
     }
-    plat::swap();
+    if (!output.present()) plat::swap();
     pace.shown(t, plat::now());
   }
   void picture() {
@@ -75520,7 +76160,7 @@ struct Window {
     const double t0 = plat::now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, 0, pw, ph, scale * R.scale);
+    game.frame(dt, output.begin(*this), pw, ph, scale * R.scale);
     pace.cost(std::max((float)(plat::now() - t0) * 1000, R.gpuMs));
     show();
     busy = false;
@@ -75615,6 +76255,7 @@ struct Window {
   Atom wmDelete = 0, wmState = 0, wmFull = 0;
   Held held;
   Pacer pace;
+  DesktopOutput output;
   bool quit = false, ready = false, fresh = true, grabbed = false, busy = false, menus = true;
   bool isFocused = false, mapped = false, f11Held = false;
   unsigned long warpSerial = 0;
@@ -75730,6 +76371,7 @@ struct Window {
     snd.stop();
     W.shut();
     if (dpy) {
+      if (ctx) output.close();
       glXMakeCurrent(dpy, None, nullptr);
       if (ctx) glXDestroyContext(dpy, ctx);
       if (blankCursor) XFreeCursor(dpy, blankCursor);
@@ -75740,6 +76382,9 @@ struct Window {
     }
   }
   void open() {
+#ifdef GRIDLOCK_VULKAN_HDR
+    if (!XInitThreads()) output.probed = true;
+#endif
     dpy = XOpenDisplay(nullptr);
     if (!dpy) {
       fprintf(stderr, "Failed to open X11 display.\n");
@@ -75985,7 +76630,7 @@ struct Window {
       if (t = now(); t < due) usleep((useconds_t)((due - t) * 1e6));
       t = now();
     }
-    glXSwapBuffers(dpy, win);
+    if (!output.present()) glXSwapBuffers(dpy, win);
     pace.shown(t, now());
   }
   void picture() {
@@ -75994,7 +76639,7 @@ struct Window {
     const double t0 = now();
     const float dt = pace.step(t0);
     place();
-    game.frame(dt, 0, pw, ph, scale * R.scale);
+    game.frame(dt, output.begin(*this), pw, ph, scale * R.scale);
     pace.cost(std::max((float)(now() - t0) * 1000, R.gpuMs));
     show();
     busy = false;
@@ -76567,6 +77212,246 @@ void soundStop(void *p) {
   s->th.join();
   CloseHandle(s->wake);
   delete s;
+}
+}  // namespace plat
+
+// Windows HDR. The OpenGL window stays intact. Only the child presents through DXGI,
+// so falling back to the original SDR swap needs no new pixel format or GL context.
+#include <GL/wglext.h>
+#include <d3d11.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+namespace plat {
+using Microsoft::WRL::ComPtr;
+struct HdrScreen {
+  ComPtr<IDXGIFactory2> factory;
+  ComPtr<ID3D11Device> device;
+  ComPtr<ID3D11DeviceContext> context;
+  ComPtr<IDXGISwapChain3> chain;
+  ComPtr<ID3D11Texture2D> surface, back;
+  HMONITOR monitor = nullptr;
+  HWND child = nullptr;
+  HANDLE bridge = nullptr, object = nullptr;
+  GLuint fb = 0, rb = 0;
+  int width = 0, height = 0;
+  float peak = 0;
+  bool locked = false, probed = false, capable = false;
+  PFNWGLDXOPENDEVICENVPROC connect = nullptr;
+  PFNWGLDXCLOSEDEVICENVPROC disconnect = nullptr;
+  PFNWGLDXREGISTEROBJECTNVPROC share = nullptr;
+  PFNWGLDXUNREGISTEROBJECTNVPROC unshare = nullptr;
+  PFNWGLDXLOCKOBJECTSNVPROC lock = nullptr;
+  PFNWGLDXUNLOCKOBJECTSNVPROC unlock = nullptr;
+
+  template <class T>
+  static T ext(const char *name) {
+    PROC p = wglGetProcAddress(name);
+    return (INT_PTR)p >= -1 && (INT_PTR)p <= 3 ? nullptr : (T)(void *)p;
+  }
+  bool probe() {
+    const auto arb = ext<PFNWGLGETEXTENSIONSSTRINGARBPROC>("wglGetExtensionsStringARB");
+    const auto other = ext<PFNWGLGETEXTENSIONSSTRINGEXTPROC>("wglGetExtensionsStringEXT");
+    const char *names = arb ? arb(dc) : other ? other() : nullptr;
+    if (!names || (" " + std::string(names) + " ").find(" WGL_NV_DX_interop2 ") == std::string::npos) return false;
+    connect = ext<decltype(connect)>("wglDXOpenDeviceNV");
+    disconnect = ext<decltype(disconnect)>("wglDXCloseDeviceNV");
+    share = ext<decltype(share)>("wglDXRegisterObjectNV");
+    unshare = ext<decltype(unshare)>("wglDXUnregisterObjectNV");
+    lock = ext<decltype(lock)>("wglDXLockObjectsNV");
+    unlock = ext<decltype(unlock)>("wglDXUnlockObjectsNV");
+    return connect && disconnect && share && unshare && lock && unlock;
+  }
+  bool activeHdr() {
+    // The monitor that owns most of the window may be on another adapter on a laptop.
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, &adapter)); i++) {
+      ComPtr<IDXGIOutput> out;
+      for (UINT j = 0; SUCCEEDED(adapter->EnumOutputs(j, &out)); j++) {
+        ComPtr<IDXGIOutput6> output;
+        DXGI_OUTPUT_DESC1 d{};
+        if (SUCCEEDED(out.As(&output)) && SUCCEEDED(output->GetDesc1(&d)) && d.AttachedToDesktop && d.Monitor == monitor) {
+          if (d.ColorSpace != DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) return false;
+          peak = d.MaxLuminance;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  static LRESULT CALLBACK surfaceProc(HWND w, UINT m, WPARAM a, LPARAM b) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;  // leave the mouse to the game
+    if (m == WM_ERASEBKGND) return 1;
+    return DefWindowProcW(w, m, a, b);
+  }
+  bool create(int w, int h) {
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, &adapter)); i++) {
+      DXGI_ADAPTER_DESC1 d{};
+      if (FAILED(adapter->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+      if (SUCCEEDED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context)) &&
+          (bridge = connect(device.Get()))) break;
+    }
+    if (!bridge) return false;
+    static const ATOM cls = [] {
+      WNDCLASSW c{};
+      c.hInstance = GetModuleHandleW(nullptr);
+      c.lpfnWndProc = surfaceProc;
+      c.lpszClassName = L"Gridlock02HDR";
+      return RegisterClassW(&c);
+    }();
+    if (!cls) return false;
+    child = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY, MAKEINTATOM(cls), L"", WS_CHILD | WS_DISABLED, 0, 0, w, h, win, nullptr,
+                            GetModuleHandleW(nullptr), nullptr);
+    if (!child) return false;
+    DXGI_SWAP_CHAIN_DESC1 d{};
+    d.Width = w;
+    d.Height = h;
+    d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    d.SampleDesc.Count = 1;
+    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    d.BufferCount = 2;
+    d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    ComPtr<IDXGISwapChain1> sc;
+    if (FAILED(factory->CreateSwapChainForHwnd(device.Get(), child, &d, nullptr, nullptr, &sc)) || FAILED(sc.As(&chain))) return false;
+    factory->MakeWindowAssociation(win, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+    return true;
+  }
+  bool releaseFrame() {
+    if (!locked) return true;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!unlock(bridge, 1, &object)) return false;
+    locked = false;
+    return true;
+  }
+  bool dropBuffers() {
+    if (fb) glDeleteFramebuffers(1, &fb);
+    if (object && !unshare(bridge, object)) {
+      disconnect(bridge);
+      bridge = nullptr;
+    }
+    if (rb) glDeleteRenderbuffers(1, &rb);
+    fb = rb = 0;
+    object = nullptr;
+    surface.Reset();
+    back.Reset();
+    width = height = 0;
+    return bridge != nullptr;
+  }
+  void close() {
+    if (child) ShowWindow(child, SW_HIDE);
+    if (!releaseFrame()) {
+      glFinish();  // only on a failed hand-off
+      releaseFrame();
+    }
+    dropBuffers();
+    locked = false;
+    if (bridge) disconnect(bridge);
+    bridge = nullptr;
+    chain.Reset();
+    if (context) context->Flush();
+    context.Reset();
+    device.Reset();
+    if (child) DestroyWindow(child);
+    child = nullptr;
+    peak = 0;
+  }
+  bool buffers(int w, int h) {
+    if (width) {
+      if (!dropBuffers() || !SetWindowPos(child, nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE) ||
+          FAILED(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) return false;
+    }
+    constexpr auto space = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;  // linear scRGB, 1.0 = 80 nits
+    UINT support = 0;
+    if (FAILED(chain->CheckColorSpaceSupport(space, &support)) || !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) ||
+        FAILED(chain->SetColorSpace1(space)) || FAILED(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), &back))) return false;
+    // A stable resource for WGL, separate from the flipping back buffers. Only a GPU copy at presentation.
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = w;
+    d.Height = h;
+    d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+    d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(device->CreateTexture2D(&d, nullptr, &surface))) return false;
+    glGenRenderbuffers(1, &rb);
+    glGenFramebuffers(1, &fb);
+    if (!rb || !fb || !(object = share(bridge, surface.Get(), rb, GL_RENDERBUFFER, WGL_ACCESS_WRITE_DISCARD_NV))) return false;
+    if (!(locked = !!lock(bridge, 1, &object))) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb);
+    const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    width = w;
+    height = h;
+    return releaseFrame() && ok;
+  }
+  bool fail(const char *what) {
+    fprintf(stderr, "HDR unavailable (%s). Using SDR.\n", what);
+    close();
+    return false;
+  }
+};
+static HdrScreen hdrScreen;
+float hdrPeakNits() {
+  const float n = hdrScreen.peak;
+  return hdrScreen.fb && n > 0 && n <= 10000 ? n : 0;
+}
+bool hdrOpen(int w, int h) {
+  auto &s = hdrScreen;
+  if (!win || w <= 0 || h <= 0 || IsIconic(win) || !rc || wglGetCurrentContext() != rc) return false;
+  if (!s.probed) {
+    s.probed = true;
+    s.capable = s.probe();
+    if (!s.capable) return s.fail("WGL_NV_DX_interop2");
+  }
+  if (!s.capable) return false;
+  if (!s.factory || !s.factory->IsCurrent()) {
+    s.close();
+    s.monitor = nullptr;
+    if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), &s.factory))) {
+      s.capable = false;
+      return s.fail("DXGI factory");
+    }
+  }
+  const HMONITOR target = MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST);
+  if (s.monitor != target) {
+    s.close();
+    s.monitor = target;
+    if (!s.activeHdr()) return s.fail("Windows HDR off on this display");
+    if (!s.create(w, h)) return s.fail("D3D11 or flip chain");
+  }
+  if (!s.chain) return false;  // cache an unsupported display until the window moves or the display settings change
+  if (s.width == w && s.height == h) return true;
+  const bool first = !s.width;
+  if (s.locked || !s.buffers(w, h)) return s.fail("FP16 scRGB target");
+  if (first) fprintf(stderr, "Windows HDR active, scRGB %d x %d, display peak %.0f nits (0 = unknown).\n", w, h, hdrPeakNits());
+  return true;
+}
+GLuint hdrBegin(int w, int h) {
+  auto &s = hdrScreen;
+  if (!hdrOpen(w, h)) return 0;
+  if (!s.locked && !(s.locked = !!s.lock(s.bridge, 1, &s.object))) {
+    s.fail("WGL lock");
+    return 0;
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, s.fb);
+  return s.fb;
+}
+bool hdrPresent() {
+  auto &s = hdrScreen;
+  if (!s.locked) return false;
+  if (!s.releaseFrame()) return s.fail("WGL unlock");
+  s.context->CopyResource(s.back.Get(), s.surface.Get());
+  if (FAILED(s.chain->Present(1, 0))) return s.fail("DXGI present");
+  if (!IsWindowVisible(s.child)) ShowWindow(s.child, SW_SHOWNOACTIVATE);
+  return true;
+}
+void hdrClose() {
+  hdrScreen.close();
+  hdrScreen.factory.Reset();
+  hdrScreen.monitor = nullptr;
+  hdrScreen.probed = hdrScreen.capable = false;
 }
 }  // namespace plat
 
