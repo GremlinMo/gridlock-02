@@ -8227,7 +8227,7 @@ struct Kit {
   void bikeRack(float x, float z, float yaw, int bikes) {
     MB m = mb();
     m.X = mAt({x, CURB, z}, yaw);
-    static const unsigned fc[] = {0xd8301f, 0x2f8fd0, 0x3a3e42};
+    static const unsigned fc[] = {0x3eac68, 0x2f8fd0, 0x3a3e42};
     for (int i = 0; i < 3; i++) {
       float q = (i - 1) * .75f;
       m.st = S(0x9aa0a4, M_METAL, .35f, 0, .85f);
@@ -8808,7 +8808,7 @@ struct Kit {
   }
   // pane receives see-through glass; without it (moving traffic) the windows are opaque mirrors. tint overrides the paint.
   void car(MB &m, int kind, MB *pane = nullptr, unsigned tint = 0) {  // 0 cab, 1 sedan, 2 police, 3 van, 4 box truck
-    static const unsigned cols[] = {0xf0b010, 0x7a1f24, 0xe8eaec, 0x35567c, 0x2f6a9a};
+    static const unsigned cols[] = {0xf0b010, 0x323457, 0xe8eaec, 0x35567c, 0x2f6a9a};
     const CarSpec &s = carSpec(kind);
     bool sd = kind <= 2, tk = kind == 4;
     vec3 c = rgb(tint ? tint : cols[kind]);
@@ -25109,7 +25109,7 @@ struct Kit {
     docks({X1, CURB, -258}, {0, 0, -1}, {1, 0, 0}, 30, 4, 5, 3.8f);
   }
   static unsigned carTint(Rng &r) {
-    static const unsigned c[] = {0x8a1c1c, 0x1f3a5c, 0x2c4a38, 0xb8b4a8, 0x202226, 0x6a7276, 0x7a6a4a, 0x9aa2a4, 0x3a2a44, 0xd8d4c8};
+    static const unsigned c[] = {0x443c5c, 0x1f3a5c, 0x2c4a38, 0xb8b4a8, 0x202226, 0x6a7276, 0x7a6a4a, 0x9aa2a4, 0x3a2a44, 0xd8d4c8};
     return c[r.i(10)];
   }
   // A parked car whose wheels stand at p.y.
@@ -32263,7 +32263,7 @@ struct Vehicle {  // PARKED and RAIL cars turn into SIM ones when something hits
   vec3 p, v, w;
   quat q;
   VehCtl in;
-  vec3 col{.5f, .1f, .1f};  // p: the point on the road under the middle of the body box; q turns body axes (+x nose, +y up, +z right) into the world; v, w:
+  vec3 col{.5f, .52f, .54f};  // p: the point on the road under the middle of the body box; q turns body axes (+x nose, +y up, +z right) into the world; v, w:
                             // velocity and spin of the centre of mass, world frame
   float steer = 0, rpm = 900, thr = 0, spin[4] = {}, susp[4] = {SUSP_REST, SUSP_REST, SUSP_REST, SUSP_REST}, slip[4] = {};
   bool contact[4] = {};
@@ -38721,6 +38721,14 @@ static Skel driverSkel(const VehS &o) {
   return k;
 }
 
+// Keep earlier garage saves drivable. Only replace red paint, never lights,
+// graphics, warm browns or the orange Vesper. Check hue before lighting.
+static bool restrictedPaint(int kind, vec3 c) {
+  float d = c.x - std::min(c.y, c.z);
+  return !honda(kind) && c.x > std::max(c.y, c.z) && d >= c.x * .2f && fabsf(c.y - c.z) <= .25f * d;
+}
+static constexpr unsigned GARAGE_BLUE = 0x2257b8;
+
 struct Snap;
 struct Garage {
   Vehicle v[VEH_MAX];
@@ -38743,7 +38751,7 @@ struct Garage {
         n.p = p;
         n.q = qaxis({0, 1, 0}, -yaw);
         n.mode = m;
-        n.col = col.x < 0 ? paintFor(kind) : col;
+        n.col = col.x < 0 ? paintFor(kind) : restrictedPaint(kind, col) ? rgb(GARAGE_BLUE) : col;
         n.engine = m != VM_PARKED;
         v[i] = n;
         return i;
@@ -38764,7 +38772,7 @@ struct Garage {
                                        {0xa4aaaf, 0xf0f1ee, 0x0d0f12, 0x173f9c, 0xf0bd0c},
                                        {0xb2b7bb, 0x0c0d0f, 0xeceeec, 0xf0b60a, 0x1c2f5e},
                                        {0xa9b4bf, 0xeeece4, 0x0e1013, 0x1a4a94, 0xa9b4bf},
-                                       {0x647cb2, 0x647cb2, 0x647cb2, 0x647cb2, 0x647cb2}};
+                                       {0x647cb2, 0x647cb2, 0x647cb2, 0x26374c, 0x8e9eb8}};
       const int c1 = r.i(10);
       return rgb(c1 < 5 ? HONDA_RED : h[kind - VK_CIVIC][c1 - 5]);
     }
@@ -69275,7 +69283,7 @@ struct Places {
   float dipT = -1;
   std::function<void()> dipDo;
   long spent = 0, earned = 0;
-  int hues = 0;
+  int hues = 0, paintOrder = 0;
   // the jump he is in the middle of
   int fly = -1;
   float airT = 0, landT = -1;
@@ -69574,9 +69582,10 @@ struct Places {
     static const struct {
       const char *n;
       unsigned c;
-    } hue[] = {{"SALMON REGRET", 0xf08a80}, {"MUSTARD ALIBI", 0xd8a21a},    {"MINT CONDITION", 0x7ad8b0}, {"PLAUSIBLE BLUE", 0x3a6ad0},
+    } hue[] = {{"LILAC REGRET", 0xbb9ee8}, {"MUSTARD ALIBI", 0xd8a21a},    {"MINT CONDITION", 0x7ad8b0}, {"PLAUSIBLE BLUE", 0x3a6ad0},
                {"GETAWAY GRAY", 0x8a9096},  {"PURPLE TESTIMONY", 0x7a4ab8}, {"HEARING ORANGE", 0xe8641a}, {"BACHELOR BEIGE", 0xc8b48a},
-               {"ROOT BEER", 0x5a2e1c},     {"LAWYER GREEN", 0x1f6a48}};
+               {"ROOT BEER", 0x5a2e1c},     {"LAWYER GREEN", 0x1f6a48},    {"HONDA RED", HONDA_RED}};
+    constexpr int ordinary = (int)(sizeof hue / sizeof hue[0]) - 1;
     if (spray < 0) {
       for (int i = 0; i < SPRAY_N; i++) {
         const Booth &s = SPRAY[i];
@@ -69607,6 +69616,8 @@ struct Places {
             gDash.talk("NO QUESTIONS", price > 0 ? "A hundred and fifty. You have that much? Fine. I'll take that much." : "No money? No questions.");
           spend(price);
         }
+        // Choose once so the mist, the car and the receipt agree.
+        paintOrder = freebie ? 0 : honda(c.kind) && r.chance(.5f) ? ordinary : (hues + 1) % ordinary;
         spray = i;
         sprayT = 0;
         snd.play(SX_SHUTTER, .6f);
@@ -69625,14 +69636,14 @@ struct Places {
     }
     if (t0 < 2.55f && sprayT >= 2.55f) snd.play(SX_SHUTTER, .55f, 0, 1.12f);
     if (sprayT > .8f && sprayT < 2.6f && fmodf(sprayT, .24f) < dt) {
-      fx.burst(s.p + f * 4.7f + vec3{0, r.r(.1f, .5f), r.r(-1.8f, 1.8f)}, f * .8f, 2, .6f, rgb(hue[(hues + 1) % 10].c) * .8f, .30f, .5f, Fx::VAPOUR, -.2f,
+      fx.burst(s.p + f * 4.7f + vec3{0, r.r(.1f, .5f), r.r(-1.8f, 1.8f)}, f * .8f, 2, .6f, rgb(hue[paintOrder].c) * .8f, .30f, .5f, Fx::VAPOUR, -.2f,
                1.6f);
     }
     if (t0 < 1.5f && sprayT >= 1.5f && hero.veh >= 0) {
-      hues = (hues + 1) % 10;
-      if (freebie) hues = 0;
+      if (paintOrder == ordinary && !honda(c.kind)) paintOrder = (hues + 1) % ordinary;
+      if (paintOrder != ordinary) hues = paintOrder;
       mend(c);
-      c.col = rgb(hue[hues].c);
+      c.col = rgb(hue[paintOrder].c);
       c.p = s.p + f * -.2f;
       c.p.y = W.ground(c.p.x, c.p.z, c.p.y + .5f).y;
       c.q = qaxis({0, 1, 0}, -s.yaw);
@@ -69642,7 +69653,7 @@ struct Places {
       mcam.yaw = s.yaw;
     }
     if (sprayT > 3.1f) {
-      gDash.say(hue[hues].n, "New paint. New plates. Nobody saw anything.", hue[hues].c, 3);
+      gDash.say(hue[paintOrder].n, "New paint. New plates. Nobody saw anything.", hue[paintOrder].c, 3);
       snd.play(SX_BELL, .5f);
       sprayed = c.gen;
       spray = -1;
@@ -71031,7 +71042,7 @@ struct Missions {
   Slot gift;
   bool giftGone = false;
   int bought = 0, garage = VK_SPORT;
-  unsigned garageCol = 0xd8201a;
+  unsigned garageCol = GARAGE_BLUE;
   std::vector<std::pair<int, unsigned>> owns;
   size_t pick = 0;
   bool pitched = false;
@@ -71252,7 +71263,7 @@ void Missions::script(float dt) {
         gDash.countMax = 800;
         if (gDash.count >= 800) {
           phone(C_MINA, "He stamped it! He stamped my HAND, but it counts!", 1);
-          if (!giftGone) phone(C_MINA, "Oh, and somebody left a red Vesper at the barricade. Keys in it. I'm not SAYING anything.", 4.5f);
+          if (!giftGone) phone(C_MINA, "Oh, and somebody left a blue Vesper at the barricade. Keys in it. I'm not SAYING anything.", 4.5f);
           pass();
         }
       }
@@ -71306,12 +71317,12 @@ void Missions::script(float dt) {
         if (!atWheel(0, "Get back in Doris")) break;
         goal(AT_MURRAY, "Bring the cab to Murray on 10th Av", 3);
         if (at(AT_MURRAY, 4.5f) && len(hero.v) < 2) {
-          bool pink = len(veh(0)->col - rgb(0xf2b21a)) > .1f;
+          bool tinted = len(veh(0)->col - rgb(0xf2b21a)) > .1f;
           talk(0,
-               pink ? std::vector<Beat>{{C_MURRAY, "Doris! Baby! You're..."},
-                                        {C_MURRAY, "...is she pink?"},
-                                        {C_DEX, "It's salmon."},
-                                        {C_MURRAY, "Thirty-one years I drive a yellow cab. You know what? I look good next to salmon."}}
+               tinted ? std::vector<Beat>{{C_MURRAY, "Doris! Baby! You're..."},
+                                        {C_MURRAY, "...is she purple?"},
+                                        {C_DEX, "It's lavender."},
+                                        {C_MURRAY, "Thirty-one years I drive a yellow cab. You know what? I look good next to lavender."}}
                     : std::vector<Beat>{{C_MURRAY, "Doris! Not a scratch! Well, not a NEW scratch."},
                                         {C_DEX, "Watch where you park."},
                                         {C_MURRAY, "I was AT A RED LIGHT."}},
@@ -71339,7 +71350,7 @@ void Missions::script(float dt) {
                           Beat{C_LORRAINE, "Over the bridge, down the cliff, export yard. And hon? I check for scratches with a FLASHLIGHT."}})
             say(b.who, b.text);
         }
-        need(0, VK_SPORT, AT_GT, 0, rgb(0xd8201a));
+        need(0, VK_SPORT, AT_GT, 0, rgb(GARAGE_BLUE));
         if (gKeys.ok && t > .4f) {
           gDash.line.pop_front();
           gDash.lineT = 0;
@@ -71351,7 +71362,7 @@ void Missions::script(float dt) {
         }
       } else if (st == 1) {
         if (fresh) hint_("Any Vesper GT will do. There may be one closer than you think.", 7);
-        need(0, VK_SPORT, AT_GT, 0, rgb(0xd8201a));
+        need(0, VK_SPORT, AT_GT, 0, rgb(GARAGE_BLUE));
         goal(AT_GT, "Find a Vesper GT: one is parked on 51st St, near 8th Av", 2);
         if (Vehicle *c = veh(0)) gDash.goal = c->p;
         if (driving(VK_SPORT)) {
@@ -71532,17 +71543,17 @@ void Missions::script(float dt) {
                 {C_DEX, "What if I miss?"},
                 {C_VIC, "Then it's a comedy. ACTION!"}},
                [this] { next(); });
-        need(0, VK_SPORTBIKE, {-279, 1, 961}, PI, rgb(0xd8201a));
+        need(0, VK_SPORTBIKE, {-279, 1, 961}, PI, rgb(0xf5c518));
       } else if (st == 1) {
         if (dead(0)) {
           car[0] = Slot();
         }
-        if (!veh(0)) need(0, VK_SPORTBIKE, {-279, 1, 961}, PI, rgb(0xd8201a));
+        if (!veh(0)) need(0, VK_SPORTBIKE, {-279, 1, 961}, PI, rgb(0xf5c518));
         if (fresh) cnt++;
         gDash.countName = "TAKE";
         gDash.count = cnt;
         gDash.countMax = 5;
-        if (atWheel(0, "Get on the red motorcycle")) {
+        if (atWheel(0, "Get on the yellow motorcycle")) {
           goal({-300, 2, 961}, "Full throttle up the ramp and over the gap. Do not steer", 2);
           if (hero.p.x < -300 && hero.p.y > 1.6f) next();
           if (t > 9 && t < 9.02f) hint_("Line up with the boards and hold W all the way to the top");
@@ -72615,7 +72626,7 @@ void Missions::street(float dt) {
     places.dip([this, &d, f, s] {
       if (cur != STREET) return;
       for (int i = 1; i < 4; i++) {
-        static const unsigned c[] = {0xf5c518, 0x1a9a4a, 0xd8201a};
+        static const unsigned c[] = {0xf5c518, 0x1a9a4a, GARAGE_BLUE};
         vec3 p = d.gate[0] + s * ((i & 1) ? 3.f : 0.f) - f * (VEH[d.kind].half.x * 2 + 1.2f) * (float)(i / 2);
         need(i, d.kind, p, d.yaw, rgb(c[i - 1]));
       }
@@ -76493,7 +76504,10 @@ struct SaveIn {
     if (!mine(k)) return;
     v.clear();
     for (double a, b; v.size() < 32 && next(a) && next(b);)
-      if (a >= 0 && a < VK_N && b >= 0 && b <= 0xffffff) v.push_back({kindOf((int)a), (unsigned)b});
+      if (a >= 0 && a < VK_N && b >= 0 && b <= 0xffffff) {
+        const int k = kindOf((int)a);
+        v.push_back({k, restrictedPaint(k, rgb((unsigned)b)) ? GARAGE_BLUE : (unsigned)b});
+      }
   }
   void names(const char *k, std::vector<std::string> &v) {
     if (!mine(k)) return;
@@ -77616,7 +77630,7 @@ void Saves::apply(const SaveData &d) {
   M.owns = d.rides;
   M.pick = d.rides.empty() ? 0 : (size_t)d.pick;
   M.garage = d.rides.empty() ? (int)VK_SPORT : d.rides[M.pick].first;
-  M.garageCol = d.rides.empty() ? 0xd8201a : d.rides[M.pick].second;
+  M.garageCol = d.rides.empty() ? GARAGE_BLUE : d.rides[M.pick].second;
   M.giftGone = d.gone && d.rides.empty();
   places.tapes = places.jumps = places.rage = 0;
   for (int i = 0; i < TAPE_N; i++) places.tapes += places.tape[i] = d.tapes >> i & 1;
