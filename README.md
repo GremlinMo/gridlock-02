@@ -64,6 +64,19 @@ Open **Options → Graphics** to choose how the city is rendered. The menus and 
 
 On Windows and HDR-enabled Linux builds, **HDR output** shows which format Auto selected. If the driver, compositor or monitor cannot use HDR, the game keeps running in SDR. You can also switch HDR off. To calibrate highlights, set `GRIDLOCK_HDR_PEAK` in nits before launch. The default is the display's reported peak when available, otherwise 1000. `GRIDLOCK_PAPER_WHITE` sets the brightness of white lettering and other diffuse whites, initially 203 nits.
 
+## Lott Demolition
+
+Go east along West 47th Street from the starting park. Look for the **Lott Demolition** sign on the north side. Walk up to the bench to pick up a rocket launcher and a chain saw for free.
+
+| Key | Action |
+| --- | --- |
+| 5 | Equip the rocket launcher |
+| 6 | Equip the chain saw |
+| Q or right mouse | Aim |
+| J or left mouse | Fire, or hold to cut |
+
+Try cutting a doorway in a brick wall, then walk through. Wood, metal and masonry respond differently. Repeated hits can bring down smaller buildings. The launcher reloads between shots. The saw's counter shows seconds of fuel.
+
 ## First ride
 
 Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land a trick or wreck a car, then hit **Z** to watch the replay.
