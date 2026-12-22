@@ -32173,7 +32173,7 @@ static const VehSpec VEH[VK_N] = {
      30000},
     {"City Bus", VC_CAR, {5.65f, 1.42f, 1.27f}, 1.68f,           .48f, .30f, 4.15f, -2.90f, 1.10f, 12500, 210, 27, .84f, .72f, .62f, 1.05f,
      0,          40,     {4.75f, 1.30f, -.62f}, {4.9f, 0, 2.0f}, 90000},
-    {"Honda Civic Type R", VC_CAR, {2.09f, .61f, .8475f}, .75f, .298f, .197f, 1.290f, -1.330f, .740f, 1090, 136, 63, 1.15f, 1.12f, .64f, .43f, 1, 4,
+    {"Honda Civic Type R", VC_CAR, {2.09f, .61f, .8475f}, .75f, .298f, .195f, 1.290f, -1.330f, .740f, 1090, 136, 63, 1.15f, 1.12f, .64f, .43f, 1, 4,
      {-.13f, .47f, -.34f}, {.0f, 0, -1.42f}, 21000},
     {"Honda S2000", VC_CAR, {2.0675f, .57f, .875f}, .715f, .316f, .218f, 1.2675f, -1.1325f, .745f, 1270, 179, 67, 1.22f, 1.16f, .62f, .38f, 0, 2,
      {-.47f, .40f, -.36f}, {-.25f, 0, -1.45f}, 34000},
@@ -33769,8 +33769,11 @@ struct CarBuild {
     m.cyl({c.axF, c.wy, -s.track + .1f}, {c.axF, c.wy, s.track - .1f}, .035f, .035f, 8);
     m.cyl({c.axR + .1f, c.wy + .02f, 0}, {c.axF - .3f, yp + .08f, 0}, .04f, .04f, 8);
     m.st = S(0x4a4238, M_METAL, .55f, 0, .35f);
-    m.cyl({c.axF - .4f, yp - .01f, .22f}, {c.axR + .5f, yp - .01f, .22f}, .028f, .028f, 8);
-    m.roundBox({c.axR + .75f, yp - .01f, .25f}, {.30f, .055f, .11f}, .04f);
+    // The exhaust sits in a tunnel in the floor pan.
+    const float clearance = kind == VK_S2000 ? .130f : kind == VK_PRELUDE || kind == VK_PRELUDE_R ? .145f : .135f;
+    const float muffler = honda(kind) ? clearance + .055f : yp - .01f;
+    m.cyl({c.axF - .4f, muffler, .22f}, {c.axR + .5f, muffler, .22f}, .028f, .028f, 8);
+    m.roundBox({c.axR + .75f, muffler, .25f}, {.30f, .055f, .11f}, .04f);
   }
   void exhaust(float x, float y, float z, float r, float L = .22f, bool two = false) {
     if (!hi) return;
@@ -34152,14 +34155,14 @@ struct CarBuild {
       case VK_PRELUDE:
       case VK_PRELUDE_R:  // fifth generation, BB6: long flat hood, tall lamps that lean back, a small round cabin
         d.fine = true;
-        d.plan = {{2.261f, 0},     {2.247f, .28f},  {2.190f, .53f},  {2.075f, .70f},  {1.90f, .795f},  {1.62f, .846f},  {1.10f, .868f},  {.3f, .874f},
-                  {-.6f, .876f},   {-1.25f, .874f}, {-1.70f, .853f}, {-2.00f, .795f}, {-2.16f, .68f},  {-2.235f, .47f}, {-2.258f, .22f}, {-2.261f, 0}};
+        d.plan = {{2.261f, 0},     {2.247f, .28f},  {2.190f, .53f},  {2.075f, .70f},  {1.90f, .795f},  {1.62f, .857f},  {1.10f, .8677f},  {.3f, .873f},
+                  {-.6f, .8697f},   {-1.25f, .8677f}, {-1.70f, .85f}, {-2.00f, .795f}, {-2.16f, .68f},  {-2.235f, .47f}, {-2.258f, .22f}, {-2.261f, 0}};
         d.sh = {{-2.26f, .905f}, {-2.10f, .932f}, {-1.70f, .938f}, {-1.45f, .934f}, {-1.1f, .918f}, {-.5f, .888f}, {.36f, .848f}, {.62f, .834f},
                 {.85f, .806f},   {1.08f, .784f},  {1.37f, .760f},  {1.65f, .736f},  {1.87f, .713f}, {1.97f, .694f}, {2.07f, .662f}, {2.15f, .632f}, {2.26f, .585f}};
         d.ctr = {{-2.26f, .915f}, {-2.12f, .952f}, {-1.9f, .968f}, {-1.60f, .985f}, {.94f, .900f}, {1.43f, .846f}, {1.75f, .788f}, {1.92f, .744f}, {2.05f, .696f}, {2.15f, .645f}, {2.26f, .59f}};
         d.side = {{.16f, .085f}, {.20f, .055f}, {.26f, .028f}, {.36f, .008f}, {.48f, 0}, {.60f, .003f}, {.70f, .013f}, {.77f, .026f}, {.80f, .034f}, {.84f, .050f}, {.90f, .080f}};
-        d.nose = {{.16f, .075f}, {.22f, .022f}, {.29f, .002f}, {.36f, 0}, {.46f, .006f}, {.52f, .018f}, {.555f, .034f}, {.60f, .066f}, {.64f, .108f}, {.68f, .162f}, {.73f, .235f}};
-        d.tail = {{.18f, .10f}, {.24f, .025f}, {.32f, .002f}, {.42f, 0}, {.56f, .006f}, {.66f, .018f}, {.705f, .034f}, {.735f, .052f}, {.80f, .068f}, {.88f, .092f}, {.94f, .115f}};
+        d.nose = {{.16f, .075f}, {.22f, .022f}, {.29f, 0},     {.36f, 0}, {.46f, .006f}, {.52f, .018f}, {.555f, .034f}, {.60f, .066f}, {.64f, .108f}, {.68f, .162f}, {.73f, .235f}};
+        d.tail = {{.18f, .10f}, {.24f, .025f}, {.32f, 0},     {.42f, 0}, {.56f, .006f}, {.66f, .018f}, {.705f, .034f}, {.735f, .052f}, {.80f, .068f}, {.88f, .092f}, {.94f, .115f}};
         d.over = {{-2.2f, .040f}, {-1.75f, .045f}, {-1.52f, .040f}, {-1.36f, .014f}, {.80f, .014f}, {1.0f, .014f}, {2.2f, .014f}};
         d.overF = .012f;
         d.overR = .024f;
@@ -34169,7 +34172,7 @@ struct CarBuild {
         d.yR = .64f;
         d.rs = .040f;
         d.ra = .366f;
-        d.flare = .010f;
+        d.flare = .00555f;
         d.wy = s.wheelR + (k == VK_PRELUDE_R ? DROP_R : 0);
         d.A[0] = {.770f, .85f};
         d.A[1] = {.425f, 1.090f};
@@ -34177,8 +34180,8 @@ struct CarBuild {
         d.C[0] = {-1.45f, .934f};
         d.C[1] = {-1.17f, 1.138f};
         d.C[2] = {-.885f, 1.246f};
-        d.roofUp = .040f;
-        d.crown = .036f;
+        d.roofUp = .038f;
+        d.crown = .031f;
         d.roofW = .548f;
         d.bulge = .020f;
         d.bowF = .165f;
@@ -34191,8 +34194,8 @@ struct CarBuild {
         break;
       case VK_CIVIC:  // EK9: a short, upright hatchback with a long roof and a tail cut off square
         d.fine = true;
-        d.plan = {{2.09f, 0},     {2.076f, .26f},  {2.015f, .50f},  {1.89f, .67f},   {1.68f, .768f},  {1.29f, .820f}, {.7f, .839f}, {0, .8475f},
-                  {-.7f, .846f},  {-1.33f, .834f}, {-1.72f, .806f}, {-1.94f, .735f}, {-2.040f, .57f}, {-2.078f, .30f}, {-2.09f, 0}};
+        d.plan = {{2.09f, 0},     {2.076f, .26f},  {2.015f, .50f},  {1.89f, .67f},   {1.68f, .77f},  {1.29f, .833f}, {.7f, .83f}, {0, .8397f},
+                  {-.7f, .832f},  {-1.33f, .8365f}, {-1.72f, .806f}, {-1.94f, .735f}, {-2.040f, .57f}, {-2.078f, .30f}, {-2.09f, 0}};
         d.sh = {{-2.09f, .945f}, {-1.95f, .965f}, {-1.5f, .966f}, {-.8f, .940f}, {0, .902f}, {.7f, .868f}, {1.0f, .842f}, {1.3f, .808f}, {1.6f, .760f}, {1.82f, .706f}, {1.98f, .650f}, {2.09f, .606f}};
         d.ctr = {{-2.09f, .955f}, {-1.92f, .985f}, {.95f, .934f}, {1.3f, .884f}, {1.6f, .815f}, {1.85f, .725f}, {2.0f, .662f}, {2.09f, .612f}};
         d.side = {{.16f, .075f}, {.20f, .045f}, {.27f, .018f}, {.38f, .003f}, {.50f, 0}, {.62f, .005f}, {.74f, .017f}, {.80f, .025f}, {.86f, .038f}, {.94f, .062f}, {1.0f, .085f}};
@@ -34207,7 +34210,7 @@ struct CarBuild {
         d.yR = .55f;
         d.rs = .042f;
         d.ra = .350f;
-        d.flare = .012f;
+        d.flare = .006f;
         d.A[0] = {.880f, .856f};
         d.A[1] = {.555f, 1.100f};
         d.A[2] = {.150f, 1.268f};
@@ -34227,12 +34230,12 @@ struct CarBuild {
       case VK_S2000:  // AP1: nearly half of it is bonnet, the seats sit just ahead of the back axle
         d.fine = true;
         d.plan = {{2.0675f, 0},    {2.050f, .26f},  {1.985f, .49f},   {1.86f, .665f},  {1.66f, .775f},  {1.2675f, .848f}, {.75f, .846f},  {0, .846f},
-                  {-.6f, .856f},   {-1.13f, .875f}, {-1.55f, .862f},  {-1.83f, .800f}, {-1.975f, .67f}, {-2.040f, .44f},  {-2.062f, .2f}, {-2.0675f, 0}};
+                  {-.6f, .854f},   {-1.13f, .87f}, {-1.55f, .857f},  {-1.83f, .800f}, {-1.975f, .67f}, {-2.040f, .44f},  {-2.062f, .2f}, {-2.0675f, 0}};
         d.sh = {{-2.07f, .852f}, {-1.92f, .884f}, {-1.5f, .900f}, {-1.13f, .892f}, {-.7f, .866f}, {-.2f, .838f}, {.4f, .818f}, {.85f, .812f}, {1.2675f, .792f}, {1.52f, .738f}, {1.75f, .668f}, {1.92f, .602f}, {2.07f, .540f}};
         d.ctr = {{-2.07f, .862f}, {-1.93f, .905f}, {-1.5f, .930f}, {-1.0f, .925f}, {.70f, .884f}, {1.1f, .846f}, {1.4f, .788f}, {1.7f, .698f}, {1.9f, .618f}, {2.07f, .545f}};
         d.side = {{.16f, .070f}, {.20f, .038f}, {.27f, .012f}, {.36f, 0}, {.46f, .006f}, {.56f, .004f}, {.66f, .004f}, {.74f, .018f}, {.80f, .038f}, {.86f, .066f}, {.92f, .10f}};
-        d.nose = {{.16f, .080f}, {.20f, .030f}, {.26f, .006f}, {.33f, 0}, {.42f, .010f}, {.48f, .026f}, {.53f, .052f}, {.58f, .098f}, {.63f, .160f}, {.68f, .23f}, {.72f, .29f}};
-        d.tail = {{.17f, .13f}, {.24f, .060f}, {.32f, .016f}, {.42f, 0}, {.52f, .004f}, {.58f, .016f}, {.605f, .034f}, {.65f, .044f}, {.76f, .052f}, {.84f, .050f}, {.90f, .055f}};
+        d.nose = {{.16f, .080f}, {.20f, .030f}, {.26f, .006f}, {.33f, 0}, {.36f, 0}, {.42f, .010f}, {.48f, .026f}, {.53f, .052f}, {.58f, .098f}, {.63f, .160f}, {.68f, .23f}, {.72f, .29f}};
+        d.tail = {{.17f, .13f}, {.24f, .060f}, {.32f, .016f}, {.37f, 0}, {.42f, 0}, {.52f, .004f}, {.58f, .016f}, {.605f, .034f}, {.65f, .044f}, {.76f, .052f}, {.84f, .050f}, {.90f, .055f}};
         d.over = {{-2.1f, .020f}, {-1.5f, .030f}, {-1.25f, .020f}, {-1.0f, .012f}, {.75f, .012f}, {1.0f, .014f}, {2.2f, .014f}};
         d.overF = .060f;
         d.overR = .012f;
@@ -34242,10 +34245,10 @@ struct CarBuild {
         d.yR = .60f;
         d.rs = .038f;
         d.ra = .368f;
-        d.flare = .014f;
+        d.flare = .0085f;
         d.A[0] = {.610f, .816f};
-        d.A[1] = {.350f, 1.020f};
-        d.A[2] = {-.030f, 1.205f};
+        d.A[1] = {.350f, 1.024f};
+        d.A[2] = {-.030f, 1.2133f};
         d.C[0] = {-1.200f, .893f};
         d.C[1] = {-1.02f, 1.08f};
         d.C[2] = {-.74f, 1.205f};
@@ -34265,13 +34268,13 @@ struct CarBuild {
         break;
       case VK_NSX:  // NA1: cab far forward, engine behind it, a black canopy and a long tail
         d.fine = true;
-        d.plan = {{2.215f, 0},     {2.198f, .28f},  {2.130f, .53f},   {2.00f, .705f},  {1.78f, .812f},  {1.365f, .872f}, {.8f, .868f},    {.2f, .872f},
-                  {-.5f, .888f},   {-1.165f, .905f}, {-1.62f, .893f}, {-1.94f, .838f}, {-2.10f, .725f}, {-2.180f, .50f}, {-2.208f, .22f}, {-2.215f, 0}};
+        d.plan = {{2.215f, 0},     {2.198f, .28f},  {2.130f, .53f},   {2.00f, .705f},  {1.78f, .812f},  {1.365f, .875f}, {.8f, .868f},    {.2f, .872f},
+                  {-.5f, .886f},   {-1.165f, .9f}, {-1.62f, .888f}, {-1.94f, .838f}, {-2.10f, .725f}, {-2.180f, .50f}, {-2.208f, .22f}, {-2.215f, 0}};
         d.sh = {{-2.22f, .902f}, {-2.05f, .920f}, {-1.6f, .908f}, {-1.165f, .876f}, {-.75f, .826f}, {-.4f, .786f}, {0, .764f}, {.5f, .754f}, {.92f, .762f}, {1.20f, .770f}, {1.42f, .752f}, {1.70f, .684f}, {1.95f, .598f}, {2.10f, .540f}, {2.22f, .490f}};
         d.ctr = {{-2.22f, .908f}, {-2.0f, .922f}, {-1.5f, .905f}, {-1.1f, .880f}, {.96f, .812f}, {1.3f, .752f}, {1.6f, .682f}, {1.9f, .592f}, {2.08f, .532f}, {2.22f, .494f}};
         d.side = {{.15f, .060f}, {.19f, .030f}, {.25f, .010f}, {.34f, 0}, {.46f, .001f}, {.58f, .008f}, {.66f, .021f}, {.73f, .040f}, {.79f, .064f}, {.86f, .096f}, {.92f, .13f}};
-        d.nose = {{.15f, .10f}, {.19f, .035f}, {.24f, .006f}, {.30f, 0}, {.39f, .006f}, {.44f, .020f}, {.48f, .042f}, {.52f, .080f}, {.57f, .145f}, {.62f, .22f}, {.68f, .30f}};
-        d.tail = {{.17f, .17f}, {.24f, .080f}, {.31f, .016f}, {.40f, 0}, {.52f, .004f}, {.62f, .018f}, {.665f, .032f}, {.70f, .046f}, {.80f, .060f}, {.86f, .062f}, {.92f, .066f}};
+        d.nose = {{.15f, .10f}, {.19f, .035f}, {.24f, .004f}, {.26f, 0}, {.30f, 0}, {.39f, .006f}, {.44f, .020f}, {.48f, .042f}, {.52f, .080f}, {.57f, .145f}, {.62f, .22f}, {.68f, .30f}};
+        d.tail = {{.17f, .17f}, {.24f, .080f}, {.31f, .016f}, {.38f, 0}, {.40f, 0}, {.52f, .004f}, {.62f, .018f}, {.665f, .032f}, {.70f, .046f}, {.80f, .060f}, {.86f, .062f}, {.92f, .066f}};
         d.over = {{-2.2f, .020f}, {-1.4f, .040f}, {-1.05f, .030f}, {-.9f, .012f}, {1.0f, .012f}, {2.2f, .012f}};
         d.overF = .012f;
         d.overR = .014f;
@@ -34281,15 +34284,15 @@ struct CarBuild {
         d.yR = .62f;
         d.rs = .040f;
         d.ra = .358f;
-        d.flare = .014f;
+        d.flare = .009f;
         d.A[0] = {.920f, .764f};
-        d.A[1] = {.620f, .965f};
-        d.A[2] = {.230f, 1.092f};
+        d.A[1] = {.62f, .97f};
+        d.A[2] = {.23f, 1.104f};
         d.C[0] = {-1.060f, .866f};
-        d.C[1] = {-.740f, 1.000f};
-        d.C[2] = {-.380f, 1.096f};
-        d.roofUp = .018f;
-        d.crown = .034f;
+        d.C[1] = {-.74f, 1.005f};
+        d.C[2] = {-.38f, 1.108f};
+        d.roofUp = .022f;
+        d.crown = .042f;
         d.roofW = .515f;
         d.bulge = .026f;
         d.bowF = .200f;
@@ -35378,7 +35381,10 @@ struct CarBuild {
     Pen k(&d);
     MB &m = k.m;
     const float c = cosf(q.rec), s_ = sinf(q.rec);
-    const vec3 root{hip.x - .165f, hip.y - .115f, hip.z};  // where cushion and back meet
+    // Low sports seats need a shallower shell above the runners.
+    const float railY = std::max(hip.y - .285f, s.cy - s.half.y + drop() + .022f);
+    const float shellTop = hip.y - .165f, shellBase = railY + .017f;
+    const vec3 root{hip.x - .165f, hip.y - .115f, hip.z};
     auto back_ = [&](float a) { return root + vec3{-s_ * a, c * a, 0}; };
     struct K {
       vec3 p;
@@ -35387,7 +35393,7 @@ struct CarBuild {
     std::vector<K> r;
     const float H = q.height;
     auto cush = [&](float x, float y, float w, float up) { r.push_back({{hip.x + x, hip.y + y, hip.z}, w, up}); };
-    cush(.335f, -.235f, q.w * .84f, 0);
+    cush(.335f, std::max(-.235f, shellBase - hip.y), q.w * .84f, 0);
     cush(.375f, -.185f, q.w * .90f, .004f);
     cush(.365f, -.125f, q.w * .95f, .012f);
     cush(.300f, -.098f, q.w, .026f);
@@ -35448,7 +35454,8 @@ struct CarBuild {
       const float t = 1 - b * b * b * b;
       return p + vec3{-c * (.070f + .035f * t), -s_ * .05f, b * w * .97f};
     });
-    m.roundBox({hip.x + .14f, hip.y - .215f, hip.z}, {.20f, .050f, q.w * .80f}, .02f);
+    const float thickness = (shellTop - shellBase) * .5f;
+    m.roundBox({hip.x + .14f, shellTop - thickness, hip.z}, {.20f, thickness, q.w * .80f}, std::min(.020f, thickness * .9f));
     m.st = S(q.stitch, M_CLOTH, .7f);  // seams
     for (float b : {-.50f, .50f})
       k.grid({b - .007f, b + .007f}, lin(1.4f, std::min(vEnd, 11.4f), 34), [&](float a, float v) {
@@ -35487,7 +35494,7 @@ struct CarBuild {
       for (float z : {-.052f, .052f}) m.cyl(back_(.555f) + vec3{-.02f, 0, z}, p + vec3{0, -.05f, z}, .0055f, .0055f, 8, false);
     }
     m.st = S(0x141517, M_PLAIN, .6f);  // rails and the recliner
-    for (float z : {-.17f, .17f}) m.box({hip.x + .06f, hip.y - .285f, hip.z + z}, {.23f, .018f, .014f});
+    for (float z : {-.17f, .17f}) m.box({hip.x + .06f, railY, hip.z + z}, {.23f, .018f, .014f});
     for (float z : {-1.f, 1.f}) m.cyl(root + vec3{0, .01f, z * q.w * .95f}, root + vec3{0, .01f, z * (q.w * .95f + .022f)}, .032f, .028f, 14);
   }
   // Everything in front of the seats: a moulded dashboard with a hood over the dials, a stack of switches, tunnel, lever, pedals, floor, roof lining.
@@ -36140,7 +36147,6 @@ struct CarBuild {
     o.plate[1] = on(sh.L, .432f, -.014f);
     o.plateOn[0] = VP_BUMP_F;
     o.plateOn[1] = VP_BUMP_R;
-    if (hero) o.plate[0] = mTrans({0, -5, 0});  // only the two holes where one would go
     if (hero && hi)
       both(o.part[VP_BUMP_F], [&](Pen &k) {
         k.m.X = on(fz(.075f, .478f).x, .478f);
@@ -36275,10 +36281,10 @@ struct CarBuild {
     }
     // --- lips, skirts, wing, pipe, names ---
     const float t1 = sh.uOf(c.axF + c.ra) - .004f, r1 = sh.L - sh.uOf(c.axR - c.ra) - .004f;
-    sweep(o.part[VP_BUMP_F], false, 0, t1, {{.000f, .262f}, {.007f, .256f}, {.020f, .205f}, {.024f, .168f}, {.016f, .158f}, {-.05f, .158f}}, paint);
+    sweep(o.part[VP_BUMP_F], false, 0, t1, {{.000f, .262f}, {.0034f, .256f}, {.020f, .205f}, {.024f, .168f}, {.016f, .158f}, {-.05f, .158f}}, paint);
     sweep(o.body, false, sh.uOf(c.axF - c.ra) + .004f, sh.uOf(c.axR + c.ra) - .004f, {{.000f, .248f}, {.008f, .243f}, {.022f, .205f}, {.024f, .172f}, {.014f, .162f}, {-.06f, .162f}}, paint);
     sweep(o.part[VP_BUMP_R], true, 0, r1, {{.000f, .275f}, {.006f, .269f}, {.016f, .215f}, {.018f, .180f}, {.008f, .170f}, {-.06f, .176f}}, paint);
-    wingOn(-1.455f, 1.338f, .560f, .230f, .034f, 1.262f);
+    wingOn(-1.455f, 1.335f, .560f, .230f, .034f, 1.262f);
     if (hi) {
       emblem(o.part[VP_TRUNK], on(sh.L, .862f, .003f), .072f, true);
       lettering(o.part[VP_TRUNK], sh.L - .470f, .630f, .150f, 13);
@@ -38248,9 +38254,11 @@ static void buildWheel(Mesh &o, float R_, float W, int st, int lod) {
 // The wheels of the Hondas: a face carved out of one disc, so that every spoke has a rounded edge and a flank to look down on, in a rim with a lip, over a
 // tyre with a real shoulder. stopped: the brakes behind it, which do not turn.
 static void fineWheel(Mesh &o, float R_, float W, int st, int lod) {
-  static const float ra[] = {.645f, .655f, .680f, .670f, .655f};
+  // Bead seats in inches. The first generation NSX runs 15s in the
+  // front and 16s in the rear. The tyre profile starts 2 mm inboard.
   const int i0 = st - WS_EK9;
-  const float rr = R_ * ra[i0], h = W * .5f;
+  const int rim = i0 == 0 || (i0 == 2 && R_ < .30f) ? 15 : 16;
+  const float rr = rim * .0127f + .002f, h = W * .5f;
   Pen k(&o);
   k.hy = 0;
   MB &m = k.m;
@@ -38267,7 +38275,7 @@ static void fineWheel(Mesh &o, float R_, float W, int st, int lod) {
     turn({{rr, -h * .8f}, {rr + f * .5f, -h}, {R_, -h * .72f}, {R_, h * .72f}, {rr + f * .5f, h}, {rr, h * .8f}}, 18);
   else {
     const Tab side{{rr - .002f, h * .84f},        {rr + f * .06f, h * .955f}, {rr + f * .14f, h * .985f}, {rr + f * .17f, h * .972f}, {rr + f * .20f, h * .995f},
-                   {rr + f * .50f, h * 1.015f},   {rr + f * .53f, h * 1.004f}, {rr + f * .56f, h * 1.010f}, {rr + f * .76f, h * .975f}, {R_ - f * .10f, h * .900f},
+                   {rr + f * .50f, h},            {rr + f * .53f, h * .989f},  {rr + f * .56f, h * .995f}, {rr + f * .76f, h * .975f}, {R_ - f * .10f, h * .900f},
                    {R_ - f * .025f, h * .820f},   {R_, h * .72f}};
     turn(Tab(side.rbegin(), side.rend()), 56);
     Tab back;
@@ -52559,7 +52567,7 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       for (int q = 0; q < 2; q++) {
         int on_ = f.plateOn[q];
         if (on_ >= 0 && gone >> on_ & 1) continue;
-        if (!q && k != VK_BUS && (id >> 20 & 15) == 0) continue;
+        if (!q && (k == VK_PRELUDE_R || (k != VK_BUS && (id >> 20 & 15) == 0))) continue;
         mat4 P = f.plate[q];
         if (dn) P = mTrans(latticeAt(sp, dn, {P.m[12], P.m[13], P.m[14]})) * P;
         R.inst(&A.plate[k == VK_CAB ? 14 + (id & 1) : id % 14], (on_ >= 0 && o.loose >> on_ & 1 ? X * hg.pose(o, on_) : X) * P);
