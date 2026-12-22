@@ -3678,6 +3678,69 @@ struct Renderer {
     }
   }
   Veil veil;
+  // Rasterize the static occluders while the main thread builds the people,
+  // vehicles and effects. The world owns the meshes until the next stream().
+  // Only the main thread touches GL. Always join this frame before drawing it.
+  struct WallJob {
+    std::mutex guard;
+    std::condition_variable changed;
+    std::thread worker;
+    bool pending = false, quit = false;
+    mat4 vp;
+    vec3 eye;
+  } walls;
+  struct Camera {
+    mat4 P, Vm, VP;
+    vec3 fwd, upv;
+  };
+  Camera camera(const View &v) const {
+    Camera c;
+    c.P = mPersp(v.fov, (float)W / H, nearZ, farZ);
+    c.fwd = norm(v.at - v.eye);
+    c.upv = v.roll != 0 ? qrot(qaxis(c.fwd, v.roll), v.up) : v.up;
+    c.Vm = mLook(v.eye, v.at, c.upv);
+    c.VP = c.P * c.Vm;
+    return c;
+  }
+  bool wallsStarted = false;  // set and consumed on the render thread
+  void startWalls(const View &v) {
+    static const bool parallel = std::thread::hardware_concurrency() >= 4;
+    if (!parallel || statics.empty()) return;
+    if (!walls.worker.joinable()) {
+      walls.quit = false;
+      walls.worker = std::thread([this] {
+        std::unique_lock<std::mutex> l(walls.guard);
+        for (;;) {
+          walls.changed.wait(l, [&] { return walls.pending || walls.quit; });
+          if (walls.quit) break;
+          l.unlock();
+          hang(Cull(walls.vp, true), walls.vp, walls.eye);
+          l.lock();
+          walls.pending = false;
+          walls.changed.notify_one();
+        }
+      });
+    }
+    {
+      std::lock_guard<std::mutex> l(walls.guard);
+      walls.vp = camera(v).VP;
+      walls.eye = v.eye;
+      walls.pending = true;
+    }
+    wallsStarted = true;
+    walls.changed.notify_one();
+  }
+  void stopWalls() {
+    if (!walls.worker.joinable()) return;
+    {
+      std::lock_guard<std::mutex> l(walls.guard);
+      walls.quit = true;
+    }
+    walls.changed.notify_one();
+    walls.worker.join();
+    wallsStarted = false;
+  }
+  ~Renderer() { stopWalls(); }
   std::vector<vec4> air_;                                // what FS_AIR needs: the lights in view that show in the air
   void hang(const Cull &cu, const mat4 &vp, vec3 eye) {  // draws the veil from the walls that fill most of the view
     struct Q {
@@ -3880,10 +3943,9 @@ struct Renderer {
 
   void render(const View &v, vec3 focus, GLuint outFb, int outW, int outH) {
     clockStart();
-    mat4 P = mPersp(v.fov, (float)W / H, nearZ, farZ);
-    vec3 fwd = norm(v.at - v.eye), upv = v.up;
-    if (v.roll != 0) upv = qrot(qaxis(fwd, v.roll), upv);
-    mat4 Vm = mLook(v.eye, v.at, upv), VP = P * Vm;
+    const Camera cam = camera(v);
+    const mat4 &P = cam.P, &Vm = cam.Vm, &VP = cam.VP;
+    const vec3 fwd = cam.fwd, upv = cam.upv;
     environment();
     lampLights(v.eye);
     airLights(v.eye, fwd);
@@ -3933,7 +3995,13 @@ struct Renderer {
     const float px = 2 * tanf(v.fov * .5f) / H * (lite ? 2.8f : 1.6f), crude = lite ? 6.f : 3.f;
     auto TX = [this, crude](int c) { return R[c] / SM * crude; };
     const Cull view(VP, true);
-    hang(view, VP, v.eye);
+    if (wallsStarted) {
+      wallsStarted = false;
+      std::unique_lock<std::mutex> l(walls.guard);
+      walls.changed.wait(l, [&] { return !walls.pending; });
+    } else {
+      hang(view, VP, v.eye);
+    }
     std::vector<Batch> inMain = pick(view, v.eye, px, 0, 1e9f, &veil, 0), inMirror, inSh[3], inThin[3];
     bool any = false;
     for (auto &q : insts) any |= q.thin > 0;
@@ -74976,6 +75044,7 @@ struct Game {
     R.insts.clear();
     R.lights.clear();
     W.draw(v.eye, norm(v.at - v.eye));
+    R.startWalls(v);
     lanternLights(v.eye);
     static Mesh m;
     m.clear();
@@ -75775,6 +75844,7 @@ struct Window {
     grab(false);
     msg<void>(win, "orderOut:", (id) nullptr);
     snd.stop();
+    R.stopWalls();
     W.shut();
   }  // may come from the end of main or from the menu, a logout, the Dock
 
@@ -76170,6 +76240,7 @@ struct Window {
     output.close();
     plat::hide();
     snd.stop();
+    R.stopWalls();
     W.shut();
   }
   void event(const plat::Event &e) {
@@ -76474,6 +76545,7 @@ struct Window {
     saves.quit();
     grab(false);
     snd.stop();
+    R.stopWalls();
     W.shut();
     if (dpy) {
       if (ctx) output.close();
