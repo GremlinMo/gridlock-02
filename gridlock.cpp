@@ -1515,6 +1515,27 @@ const bool hi=false;
 const bool hi=true;
 #endif
 #define ENV(d,r) envAt(d,r,vP.y)
+#if defined(P_PANE) || defined(P_BASE)
+#ifndef LOW
+uniform samplerCube uCarCity; uniform float uCarStrength; uniform vec3 uCarAt;
+#endif
+vec3 bodyReflection(vec3 ray,float rough){
+  vec3 horizon=ENV(ray,rough);
+#ifndef LOW
+  if(uCarStrength>0.){
+    vec3 delta=vP-uCarAt; float nearCar=1.-smoothstep(5.,23.,length(delta));
+    if(nearCar>0.){
+      // A small parallax correction keeps reflected windows moving across
+      // the panels as the eye travels along the car.
+      vec3 sampleDir=ray+clamp(delta*.049,vec3(-.25),vec3(.25));
+      vec3 city=textureLod(uCarCity,sampleDir,clamp(.15+rough*17.,.25,4.5)).rgb;
+      return mix(horizon,min(city,vec3(9.)),nearCar*uCarStrength*.86);
+    }
+  }
+#endif
+  return horizon;
+}
+#endif
 vec4 out_(vec3 c,float a){ c=min(c,vec3(48.)); return vec4(fogged(c.r+c.g+c.b<150.?c:vec3(0.),vP),a); }      // what leaves the shader: neither a glint near infinity nor a sliver of a triangle with no direction may get into the smaller copies of the picture
 float ns(vec2 p){return texture(uNoise,p).r;}
 
@@ -1839,7 +1860,20 @@ void main(){
   }
 #endif
 #ifdef P_PANE
-  { vec3 R=reflect(-V,N); float F=.06+.94*pow(1.-clamp(dot(N,V),0.,1.),5.); vec3 c=mix(alb*.25*uPal[16].w,ENV(R,.05),F),dl=vec3(0.),sl=dl; lamps(vP,N,V,.15,0.,dl,sl); c+=uSunCol*pow(max(dot(R,uSun),0.),700.)*5.*shadowAt(vP,N)+sl*.6; oC=out_(c,clamp(F+.16+par,0.,1.)); return; }      // clear panes, blended
+  {
+    vec3 R=reflect(-V,N); float nv=clamp(dot(N,V),0.,1.);
+    bool tinted=par>.08&&rough<.13;  // laminated windscreens and side windows
+    float base=tinted?.098:.045, F=base+(1.-base)*pow(1.-nv,5.);
+    float tint=tinted?min(.92,.47+par*.92):.095+par, alpha=F+(1.-F)*min(tint,1.);
+    vec3 ref=tinted?bodyReflection(R,.052):ENV(R,.06);
+    // Straight alpha: the blend stage applies alpha once. Reflections should
+    // retain Fresnel weight even on a nearly transparent headlamp cover.
+    vec3 c=mix(alb*(tinted?.17:.25)*uPal[16].w,ref,F/max(.001,alpha));
+    vec3 dl=vec3(0.),sl=dl; lamps(vP,N,V,.15,0.,dl,sl);
+    float sun=dot(R,uSun);
+    if(uSunCol.g>.002&&sun>.965) c+=uSunCol*pow(min(sun,1.),700.)*4.*shadowAt(vP,N);
+    oC=out_(c+sl*.65,alpha); return;
+  }
 #endif
 
 #ifdef P_BASE
@@ -1855,9 +1889,10 @@ void main(){
   } else if(id==17){                               // car paint under clear coat. Some colours carry flakes, all carry dust near the sills and streaks where the rain ran down
     // The paint stays on the panel as it moves and crumples. Only the light should travel across it.
     vec3 b=vB; float sat_=max(alb.r,max(alb.g,alb.b)),fl=(vId>>24&1)!=0?step(sat_,.62):0.; clear=1.; rough=max(rough,.42);
-    alb=desat(alb,.94)*(.80+.08*ns(b.xz*.5+b.y*vec2(.13,.21)));
-    float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.42); clear=1.-dust*.62;
-    if(hi&&fl>0.){ alb*=mix(.74,1.22,pow(clamp(dot(N,V),0.,1.),1.4)); metal=.38; rough=.38; float c0=smoothstep(.0035,.0012,length(fwidth(b))); if(c0>0.) alb*=1.+c0*(1.1*step(.955,h21(floor(b.xy*620.)+floor(b.z*620.)*7.))-.05); }
+    alb=desat(alb,1.02)*(.81+.034*ns(b.xz*.5+b.y*vec2(.13,.21)));
+    float dust=smoothstep(.85,.22,b.y)*(.45+.55*ns(b.xy*vec2(.7,1.3)+b.z)),run=smoothstep(.50,.95,ns(vec2(b.x*2.1+b.z*1.7,b.y*.16+.3)))*smoothstep(.55,.25,abs(N.y)); dust=max(dust,run*.30)*mix(.45,1.,smoothstep(.02,.22,lum(alb))); alb=mix(alb,vec3(.13,.115,.10),dust*.28); clear=1.-dust*.44;
+    if(hi&&fl>0.){ alb*=mix(.74,1.22,pow(clamp(dot(N,V),0.,1.),1.4)); metal=.38; rough=.38; float c0=1.-smoothstep(.0008,.0026,length(fwidth(b)));
+      if(c0>0.) alb*=1.+c0*(h21(floor(b.xy*690.)+floor(b.z*690.)*7.)-.5)*.23; }
     if((vId>>25&1)!=0){                      // bent: the folds again, sharp to the pixel, scuffs where something rubbed, and a little bare metal where a fold is sharp enough to crack the paint
       vec4 f=folds(b); vec3 k=max(vK-.015,0.); float bent=smoothstep(.01,.06,vN.w),dm=min(k.x+k.y+k.z,1.); if(hi) N=bump(N,crease(f,k)*bent,.8);
       float n=ns(b.xy*.42+b.z*.31),m=ns(b.zy*1.3+b.x*.9),near=smoothstep(.10,.42,vN.w),rub=near*smoothstep(.55,.72,n*.5+m*.5+dm*.10),lines=ns(vec2(b.x*.55+b.z*.5,b.y*4.6)); rub*=smoothstep(.40,.64,lines)*.9+.1;
@@ -1887,7 +1922,13 @@ void main(){
 #endif
   if(rough<.86||metal>.3) c+=ENV(R,rough)*Fe*mix(.55,1.,metal)*(1.-rough*.55);
 #ifdef P_BASE
-  if(clear>0.){ float Fc=.04+.96*pow(1.-nv,5.); vec3 dl=vec3(0.),sl=dl; if(uGridP.w>.5) lamps(vP,N,V,.12,0.,dl,sl); c=mix(c,ENV(R,id==17?.21:mix(.05,.20,uNight)),Fc*clear); c+=(uSunCol*pow(max(dot(R,uSun),0.),420.)*5.*sn+sl)*clear; }
+  if(clear>0.){
+    float f0=id==17?.062:.04, Fc=f0+(1.-f0)*pow(1.-nv,5.);
+    vec3 dl=vec3(0.),sl=dl; if(uGridP.w>.5) lamps(vP,N,V,.12,0.,dl,sl);
+    vec3 coat=id==17?bodyReflection(R,mix(.070,.046,uWet)):ENV(R,mix(.05,.20,uNight));
+    c=mix(c,coat,Fc*clear);
+    c+=(uSunCol*pow(clamp(dot(R,uSun),0.,1.),520.)*4.5*sn+sl)*clear;
+  }
   if(id==18) c+=vec3(.5,.13,.06)*dcol*uSunCol*smoothstep(-.35,.15,ndl)*smoothstep(.45,.05,ndl)*sn*.5;
   if((id==18||id==11)&&uNight>.01) c+=dcol*vec3(.70,.82,1.)*uNight*(.055+.24*pow(1.-nv,2.5)*max(.35+N.y,0.))*smoothstep(16.,6.,distance(vP,uCam));      // people close by never sink into the dark altogether
 #endif
@@ -2133,7 +2174,7 @@ static Prog makeProg(const char *name, const char *vs, const char *fs, const std
   static const std::pair<const char *, int> un[] = {{"uNoise", TU_NOISE}, {"uAtlas", TU_ATLAS}, {"uRefl", TU_REFL}, {"uShadow", TU_SHADOW}, {"uWear", TU_WEAR},
                                                     {"uLDat", TU_LDAT},   {"uLIdx", TU_LIDX},   {"uWave", TU_WAVE}, {"uWords", TU_WORDS},   {"uDef", TU_DEF},
                                                     {"uLeaf", TU_LEAF},   {"uMeter", TU_METER}, {"uTex", TU_A},     {"uZ", TU_B},           {"uDepth", TU_C},
-                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A}};
+                                                    {"uBloom", TU_D},     {"uSsr", TU_D},       {"uCarCity", TU_D},       {"uAO", TU_E},      {"uRoof", TU_E},        {"uFont", TU_A}};
   for (auto &q : un) {
     GLint l = glGetUniformLocation(p.id, q.first);
     if (l >= 0) glUniform1i(l, q.second);
@@ -3792,6 +3833,8 @@ struct Renderer {
         v.tint[2] = q.tint.z;
         v.tint[3] = q.tint.w;
         v.def = (float)(q.def + 1);
+        // Preserve the trim and lamps on nearby cars even at low render scales.
+        if (only == 0 && q.tint.w > 0 && d < 9) sz = std::min(sz, .055f);
         by[level(sz)].push_back(v);
       }
       for (int l = 0; l < LODS; l++)
@@ -3805,6 +3848,90 @@ struct Renderer {
   }
   void play(const std::vector<Batch> &b, int f) const {
     for (auto &q : b) q.m->instances(ivb, (size_t)q.at * sizeof(InstV), q.n, f, q.lod);
+  }
+
+  // A local, scene-linear reflection of the real skyline, street and signs.
+  // Refresh one side per picture. Only the static city goes into the cube, so
+  // a car never reflects its own interior. The distant fleet uses envAt().
+  struct CarReflection {
+    static constexpr int side = 192;
+    GLuint fb = 0, cube = 0, depth = 0;
+    vec3 at;
+    int face = 0, age = 0;
+    float hour = -100, weight = 0;
+    bool failed = false;
+    bool start(vec3 eye) {
+      if (failed) return false;
+      if (!fb) {
+        glGenFramebuffers(1, &fb);
+        glGenTextures(1, &cube);
+        Renderer::tex(TU_D, GL_TEXTURE_CUBE_MAP, cube);
+        for (int i = 0; i < 6; i++)
+          glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_RGBA16F, side, side, 0, GL_RGBA, GL_FLOAT, nullptr);
+        for (GLenum axis : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+          glTexParameteri(GL_TEXTURE_CUBE_MAP, axis, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, 5);
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+        depth = makeTex(side, side, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr, false);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
+      }
+      Renderer::tex(TU_D, GL_TEXTURE_CUBE_MAP, 0);
+      if (age && (len(eye - at) > 10 || fabsf(hour - gEnv.hour) > .3f)) reset();
+      at = eye;
+      hour = gEnv.hour;
+      glBindFramebuffer(GL_FRAMEBUFFER, fb);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, 0);
+      if (!age && glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        failed = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return false;
+      }
+      glViewport(0, 0, side, side);
+      glClearColor(0, 0, 0, 0);
+      glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+      return true;
+    }
+    mat4 view() const {
+      static const vec3 d[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+      const vec3 up = face == 2 ? vec3{0, 0, 1} : face == 3 ? vec3{0, 0, -1} : vec3{0, -1, 0};
+      return mPersp(PI * .5f, 1, .32f, 950) * mLook(at, at + d[face], up);
+    }
+    void finish() {
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      Renderer::tex(TU_D, GL_TEXTURE_CUBE_MAP, cube);
+      face = (face + 1) % 6;
+      age = std::min(age + 1, 16);
+      if (age >= 6) glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+      weight = smooth(5, 15, (float)age);
+    }
+    void reset() {
+      face = age = 0;
+      weight = 0;
+    }
+    void bind(Prog &p) const {
+      p.v3("uCarAt", at);
+      p.f("uCarStrength", weight);
+    }
+  } reflection;
+
+  bool carInView(vec3 eye, vec3 fwd, vec3 &at) const {
+    // Look for a painted body rather than a wheel or a detached part.
+    float best = 30;
+    for (size_t i = 0; i < insts.size(); ++i) {
+      if (insts[i].tint.w <= 0 || sph[i].w < 1.65f) continue;
+      vec3 p{sph[i].x, sph[i].y, sph[i].z}, v = p - eye;
+      float z = dot(v, fwd);
+      if (z < -sph[i].w) continue;
+      float d = len(v), score = d + 2 * (d - z);
+      if (score < best) {
+        at = p + vec3{0, .35f, 0};
+        best = score;
+      }
+    }
+    return best < 30;
   }
 
   // ---- shadows ---------------------------------------------------------------
@@ -4107,6 +4234,7 @@ struct Renderer {
         p.m("uVP", vp);
         p.f("uPlane", mirror ? plane : -10000.f);
         p.f("uGust", gTime);
+        if (pr == scene && f == FM_BASE) reflection.bind(p);
         solidSides(f, pr == low);
         play(f);
         play(b, f);
@@ -4120,6 +4248,26 @@ struct Renderer {
     all.push_back(&dyn);
     for (auto &q : fades)
       if (!q.rest) all.erase(std::find(all.begin(), all.end(), q.m));
+    vec3 carEye;
+    if (!lite && !statics.empty() && carInView(v.eye, fwd, carEye) && reflection.start(carEye)) {
+      const mat4 cv = reflection.view();
+      see(Cull(cv, true), statics, carEye, .019f, .22f, 240);
+      const float size = (float)CarReflection::side;
+      for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_GROUND}) {
+        Prog &p = low[f];
+        common(p, carEye, size, size);
+        p.m("uVP", cv);
+        p.f("uPlane", -10000);
+        p.f("uGust", gTime);
+        solidSides(f, false);
+        play(f);
+      }
+      glDisable(GL_CULL_FACE);
+      drawSky(cv, carEye, size, size);
+      reflection.finish();
+    } else {
+      reflection.reset();
+    }
     if (mirror) {  // mirrored scene for the puddles; only the part of the screen that shows them is worth drawing
       full(refl);
       glEnable(GL_SCISSOR_TEST);
@@ -4183,6 +4331,7 @@ struct Renderer {
     see(view, glassy, v.eye, px, 0, 1e9f, &veil);
     common(scene[FM_PANE], v.eye, fw, fh);
     scene[FM_PANE].m("uVP", VP);
+    reflection.bind(scene[FM_PANE]);
     play(FM_PANE);
     play(inMain, FM_PANE);
     thinly([&](const std::vector<Batch> &b) { play(b, FM_PANE); });
