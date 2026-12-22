@@ -1074,6 +1074,7 @@ enum Key {
   K_OK,
   K_FIRE,
   K_AIM,
+  K_PERF,
   K_COUNT
 };  // F G H E Q X V T 1-5 RETURN, left mouse (or ctrl), right mouse
 struct Input {
@@ -73855,6 +73856,52 @@ struct Tally {  // since the game was started
   }
 };
 
+// Read elapsed time before the display pacer rounds it to simulation steps.
+// Keep the slow frames in the window, including missed refreshes.
+struct FrameMeter {
+  static constexpr int N = 120;
+  bool on = false;
+  float ms[N] = {}, fps = 0, p99 = 0, elapsed = 0;
+  int at = 0, count = 0;
+  void sample(double dt) {
+    if (!on || dt <= 0) return;
+    if (R.dozing) {
+      at = count = 0;
+      elapsed = fps = p99 = 0;
+      return;
+    }
+    const float t = (float)(1000 * dt);
+    ms[at] = t;
+    at = (at + 1) % N;
+    count = std::min(N, count + 1);
+    elapsed += t;
+    if (elapsed < 250 && count > 1) return;
+    elapsed = 0;
+    float sorted[N], sum = 0;
+    for (int i = 0; i < count; ++i) sum += sorted[i] = ms[i];
+    std::sort(sorted, sorted + count);
+    fps = count * 1000.f / sum;
+    p99 = sorted[count - count / 100 - 1];
+  }
+  void paint() const {
+    if (!on || !count) return;
+    const float x = ink.W * .5f - 185, y = 16;
+    ink.box(x, y, 370, 51, 5, Ink::C(0x101419, .90f));
+    ink.text(FN_CAPS, 17, x + 10, y + 14, Ink::C(Ink::CAB), fmt("%.1f FPS", fps));
+    ink.text(FN_TAPE, 14, x + 10, y + 35, Ink::C(Ink::PAPER), fmt("P99 %.1f ms", p99));
+    ink.text(FN_TAPE, 14, x + 114, y + 13, Ink::C(Ink::PAPER), fmt("%dx%d", R.W, R.H));
+    const char *mode = R.outputMode == 2 ? "HDR10" : R.outputMode == 1 ? "scRGB" : "SDR";
+    ink.text(FN_TAPE, 14, x + 360, y + 13, Ink::C(Ink::PAPER),
+             R.gpuMs > 0 ? fmt("%s   GPU %.1f ms", mode, R.gpuMs) : mode, 1);
+    for (int i = 0; i < count; i++) {
+      const float t = ms[(at + N - 1 - i) % N], h = clampf(t * .60f, 1.f, 22.f);
+      ink.box(x + 358 - i * 2, y + 44 - h, 2, h, 0, Ink::C(t > 17.f ? 0xf98c48 : 0x55cda2));
+    }
+    ink.box(x + 120, y + 34, 240, 1, 0, Ink::C(0xffffff, .75f));  // 16.67 ms
+  }
+};
+static FrameMeter meter;
+
 struct Front {
   enum Page { HOME, KEYS, OPTIONS, STATS, CHART } page = HOME;
   int sel = 0, opt = 0, tab = GU_FOOT;
@@ -74518,6 +74565,7 @@ struct Front {
     }
     if (tape) hud.tape(replay, dt);
     if (!play && !tape) draw(s, dt);
+    if (play || tape) meter.paint();
     ink.flush();
   }
 };
@@ -75129,6 +75177,7 @@ struct Game {
     return v;
   }
   void frame(float dt, GLuint fb, int pw, int ph, float scale) {
+    if (in.hit[K_PERF]) meter = FrameMeter{!meter.on};
     dt = std::min(dt, .05f);
     View v = advance(dt);
     mix();
@@ -75169,6 +75218,7 @@ static Game game;
 enum { SRC_SHIFT = 128, SRC_RSHIFT, SRC_CTRL, SRC_RCTRL, SRC_LEFT, SRC_RIGHT, SRC_N };
 static int mapKey(int code) {
   static const std::pair<int, int> k[] = {
+      {99, K_PERF},
       {13, K_UP},         {126, K_UP},        {1, K_DOWN},       {125, K_DOWN}, {0, K_LEFT},   {123, K_LEFT}, {2, K_RIGHT},  {124, K_RIGHT},
       {49, K_OLLIE},      {38, K_KICK},       {40, K_HEEL},      {37, K_SHOVE}, {32, K_TRE},   {34, K_HARD},  {31, K_IMP},   {45, K_INDY},
       {46, K_METHOD},     {6, K_REPLAY},      {8, K_CAM},        {15, K_RESET}, {11, K_MUSIC}, {35, K_PAUSE}, {53, K_PAUSE}, {48, K_HELP},
@@ -75186,7 +75236,7 @@ struct Held {
     if (src < 0 || src >= SRC_N || on[src] == d) return;
     on[src] = d;
     const int k = mapKey(src);
-    if (d) in.any = true;
+    if (d && k != K_PERF) in.any = true;
     if (k < 0) return;
     bool any = false;
     for (int i = 0; i < SRC_N && !any; i++) any = on[i] && mapKey(i) == k;
@@ -75220,6 +75270,7 @@ struct Pacer {
   }
   float step(double t) {
     double dt = last > 0 ? std::max(0., t - last) : 1 / hz;
+    if (meter.on && last > 0) meter.sample(dt);
     last = t;
     if (dt > .05) {
       owe = 0;
@@ -76575,6 +76626,7 @@ struct Window {
         }
       }
       switch (sym) {
+        case XK_F3: physical[k] = 99; break;
         case XK_Up: physical[k] = 126; break;
         case XK_Down: physical[k] = 125; break;
         case XK_Left: physical[k] = 123; break;
@@ -77026,6 +77078,7 @@ static int macKey(int scan, bool ext) {
   static const signed char K[0x3a] = {-1, 53, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 51, 48, 12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 36,
                                       -1, 0,  1,  2,  3,  5,  4,  38, 40, 37, 41, 39, 50, -1, 42, 6,  7,  8,  9,  11, 45, 46, 43, 47, 44, -1, 67, -1, 49};
   if (ext) return scan == 0x48 ? 126 : scan == 0x50 ? 125 : scan == 0x4b ? 123 : scan == 0x4d ? 124 : scan == 0x1c ? 76 : -1;
+  if (scan == 0x3d) return 99;  // F3
   return scan < 0x3a ? K[scan] : -1;
 }
 void labels(char *out) {
