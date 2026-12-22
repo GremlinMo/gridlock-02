@@ -36,7 +36,7 @@
 //    E ............... talk, buy, answer the phone, grab a bumper on the board
 //    Z ............... cinematic replay of the last trick, stunt or crash
 //    H horn, siren     B radio, music     V look back     C camera     R back on the wheels
-//    M city map        P or ESC pause     CMD F (Mac) or F11 full screen
+//    M city map        P or ESC pause     CMD F (Mac) or F11 full screen     F3 frame times
 //
 //  SECTIONS, in this order
 //    core math - renderer and shaders - lettering - the map - the world (streets,
@@ -71144,6 +71144,7 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Music on / off"},
+                                 {"F3", "Frame times"},
                                  {fullKey, "Full screen"}}},
                         DIAL = {"GAME",
                                 {{"M", "City map"},
@@ -71152,6 +71153,7 @@ static const KeySheet &keySheet(int g) {
                                  {"Z", "Replay"},
                                  {"C", "Camera"},
                                  {"B", "Next radio station"},
+                                 {"F3", "Frame times"},
                                  {fullKey, "Full screen"}}};
   static const KeySheet S[GU_N] = {
       {"ON FOOT",
@@ -71250,7 +71252,7 @@ static const KeySheet &keySheet(int g) {
       {"REPLAY",
        IC_TAPE,
        {{"Z", "New angles"}, {"SPACE", "Back"}},
-       {{"TAPE", {{"Z C", "New camera angles"}, {"SPACE P", "Back to the game"}, {"B", "Music on / off"}, {"TAB", "This list"}}}}}};
+       {{"TAPE", {{"Z C", "New camera angles"}, {"SPACE P", "Back to the game"}, {"B", "Music on / off"}, {"TAB", "This list"}, {"F3", "Frame times"}}}}}};
   return S[g];
 }
 
@@ -76758,9 +76760,9 @@ struct Window {
   // Key positions keep movement and number shortcuts reachable on non-US layouts.
   // The text on the key is used for the hints, as on the Mac.
   void keyboard() {
-    static const char *const rows[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    static const int code[][10] = {{18,19,20,21,23,22,26,28,25,29}, {12,13,14,15,17,16,32,34,31,35},
-                                   {0,1,2,3,5,4,38,40,37}, {6,7,8,9,11,45,46}};
+    static const char *const rows[] = {"1234567890-=", "qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"};
+    static const int code[][12] = {{18,19,20,21,23,22,26,28,25,29,27,24}, {12,13,14,15,17,16,32,34,31,35,33,30},
+                                   {0,1,2,3,5,4,38,40,37,41,39}, {6,7,8,9,11,45,46,43,47,44}};
     for (int i = 0; i < 26; i++) ink.label[i] = (char)('A' + i);
     std::fill_n(physical, 256, -1);
     XkbDescPtr kb = XkbGetKeyboard(dpy, XkbAllComponentsMask, XkbUseCoreKbd);
@@ -76773,15 +76775,22 @@ struct Window {
       if (group && sym == NoSymbol) sym = XkbKeycodeToKeysym(dpy, (KeyCode)k, 0, 0);
       if (kb && kb->names && kb->names->keys && k >= kb->min_key_code && k <= kb->max_key_code) {
         const char *n = kb->names->keys[k].name;
+        if (!memcmp(n, "TLDE", 4)) { physical[k] = 50; continue; }
+        if (!memcmp(n, "BKSL", 4)) { physical[k] = 42; continue; }
         int r = 'E' - n[1], i = (n[2] - '0') * 10 + n[3] - '1';
         if (n[0] == 'A' && r >= 0 && r < 4 && i >= 0 && i < (int)strlen(rows[r])) {
           physical[k] = code[r][i];
-          if (r && sym > 32 && sym < 127) ink.label[rows[r][i] - 'a'] = (char)toupper((int)sym);
+          const char letter = rows[r][i];
+          if (letter >= 'a' && letter <= 'z' && sym > 32 && sym < 127) ink.label[letter - 'a'] = (char)toupper((int)sym);
           continue;
         }
       }
       switch (sym) {
+        case XK_F2: physical[k] = 120; break;
         case XK_F3: physical[k] = 99; break;
+        case XK_BackSpace: physical[k] = 51; break;
+        case XK_grave: physical[k] = 50; break;
+        case XK_backslash: physical[k] = 42; break;
         case XK_Up: physical[k] = 126; break;
         case XK_Down: physical[k] = 125; break;
         case XK_Left: physical[k] = 123; break;
@@ -77233,6 +77242,7 @@ static int macKey(int scan, bool ext) {
   static const signed char K[0x3a] = {-1, 53, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24, 51, 48, 12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 36,
                                       -1, 0,  1,  2,  3,  5,  4,  38, 40, 37, 41, 39, 50, -1, 42, 6,  7,  8,  9,  11, 45, 46, 43, 47, 44, -1, 67, -1, 49};
   if (ext) return scan == 0x48 ? 126 : scan == 0x50 ? 125 : scan == 0x4b ? 123 : scan == 0x4d ? 124 : scan == 0x1c ? 76 : -1;
+  if (scan == 0x3c) return 120;  // F2
   if (scan == 0x3d) return 99;  // F3
   return scan < 0x3a ? K[scan] : -1;
 }
