@@ -75995,6 +75995,9 @@ struct DesktopOutput {
   bool probed = false;
 #ifdef __linux__
   LinuxHDR hdr;
+  bool xThreads = true;  // Xlib thread support is a process property, not a per-window probe
+#else
+  int failedWidth = 0, failedHeight = 0;
 #endif
   static float nits(const char *key, float fallback, float low, float high) {
     const char *s = getenv(key);
@@ -76006,6 +76009,7 @@ struct DesktopOutput {
   void close() {
 #ifdef _WIN32
     plat::hdrClose();
+    failedWidth = failedHeight = 0;
 #else
     hdr.close();
 #endif
@@ -76023,6 +76027,8 @@ struct DesktopOutput {
       return 0;
     }
 #ifdef _WIN32
+    if (w == failedWidth && h == failedHeight) return 0;
+    failedWidth = failedHeight = 0;
     probed = true;
     if (!plat::hdrOpen(w, h)) {
       if (map.canvas.fb) map.close();
@@ -76032,6 +76038,7 @@ struct DesktopOutput {
     peak = nits("GRIDLOCK_HDR_PEAK", display >= 250 ? display : 1000, 250, 10000);
     R.outputMode = 1;
 #else
+    if (!xThreads) return 0;
     if (!probed) {
       probed = true;
       hdr.peakNits = peak = nits("GRIDLOCK_HDR_PEAK", 1000, 250, 10000);
@@ -76047,6 +76054,12 @@ struct DesktopOutput {
     if (!map.prepare(w, h)) {
       close();
       probed = true;
+#ifdef _WIN32
+      // Creating another D3D device every frame won't fix a failed GL allocation.
+      // Retry when the window changes size or the user toggles HDR.
+      failedWidth = w;
+      failedHeight = h;
+#endif
       return 0;
     }
     R.headroom = peak / white;
@@ -76900,7 +76913,7 @@ struct Window {
   }
   void open() {
 #ifdef GRIDLOCK_VULKAN_HDR
-    if (!XInitThreads()) output.probed = true;
+    output.xThreads = XInitThreads() != 0;
 #endif
     dpy = XOpenDisplay(nullptr);
     if (!dpy) {
