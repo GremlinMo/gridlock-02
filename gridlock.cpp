@@ -34983,7 +34983,27 @@ struct CarBuild {
       return d;
     };
     auto dark_ = [&](vec2 p) { return black ? convex(*black, p, .012f) : -1.f; };
+    // Inside weatherstrip. The sill and glasshouse have different sample points
+    // and an open hairline between them is visible through the opposite window.
+    auto sill = [&](Pen &k, bool movable) {
+      if (!hi) return;
+      k.m.st = rubber;
+      k.carve(
+          U, {0, 1},
+          [&](float s_, float h) {
+            vec3 p = sh.G(s_, 0);
+            p.y += lerp(-.012f, .019f, h);
+            p.z -= lerp(.009f, .012f, h);
+            return p;
+          },
+          [&](float s_, float) {
+            const vec3 p = sh.G(s_, 0);
+            return (movable ? 1.f : -1.f) * D({p.x, p.y});
+          },
+          {});
+    };
     both(o.body, [&](Pen &k) {
+      sill(k, false);
       k.m.st = pillar;
       sheet(k, [&](vec2 p) { return std::min(std::min(-D(p) - seam, -anyWin(p)), -dark_(p)); }, 0, .016f, true);
       if (hi) {
@@ -35000,6 +35020,7 @@ struct CarBuild {
       }
     });
     pair(o.part[VP_DOOR_FL], o.part[VP_DOOR_FR], [&](Pen &k) {
+      sill(k, true);
       k.m.st = frame;
       sheet(k, [&](vec2 p) { return std::min(std::min(D(p) - seam, -anyWin(p)), -dark_(p)); }, 0, .016f, true);
       if (black) {
@@ -35927,9 +35948,9 @@ struct CarBuild {
           };
           reflector(beam, h, {{73, -13}, {71, -8}, {67, -8.5f}, {48, -30}, {25, -47}, {4, -55}}, 20, PI, .75f);
           m.st = black;
-          vec3 shutter = beam - ax * .023f;
-          k.bar(shutter - rim * .052f, shutter + rim * .052f, .018f, .0011f, -down);
-          turn(k, pilot, p, {{39, -44}, {37, -8}}, 20);
+          vec3 shutter = beam - ax * .019f;
+          k.bar(shutter - rim * .0515f, shutter + rim * .0515f, .014f, .0011f, -down);
+          turn(k, pilot, p, {{32, -34}, {37, -8}}, 20);
           m.st = silver;
           turn(k, pilot, p, {{37, -8}, {33, -6}, {31, -9}}, 20);
           reflector(pilot, p, {{31, -9}, {24, -21}, {10, -30}}, 20, TAU, 1);
