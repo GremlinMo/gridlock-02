@@ -370,6 +370,7 @@ double now();
 void nap(double seconds);
 
 static std::wstring utf16(const char *s);
+static std::string regionalDate(int year, int month, int day, bool &h24);
 void logTo(const char *file);  // stderr of a program without a console
 const char *home();            // folder for saved games, with forward slashes, or ""
 bool replaceFile(const char *from, const char *to);
@@ -2172,36 +2173,55 @@ struct Prog {
 enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER };
 static GLuint compileStage(GLenum t, const char *name, const char *src, bool common, const std::string &defs) {
   GLuint s = glCreateShader(t);
+  if (!s) {
+    fprintf(stderr, "cannot create shader %s\n", name);
+    return 0;
+  }
   const char *p[4] = {"#version 410 core\n", defs.c_str(), common ? GLSL_COMMON : "", src};
   glShaderSource(s, 4, p, nullptr);
   glCompileShader(s);
-  GLint ok;
+  GLint ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
   if (!ok) {
-    char log[4096];
+    char log[4096]{};
     glGetShaderInfoLog(s, sizeof log, nullptr, log);
     fprintf(stderr, "shader %s failed:\n%s\n", name, log);
-    exit(1);
+    glDeleteShader(s);
+    return 0;
   }
   return s;
 }
-static Prog makeProg(const char *name, const char *vs, const char *fs, const std::string &defs = "", bool vsCommon = false, bool fsCommon = true) {
+// Optional display passes can fall back to the window framebuffer if shader creation fails.
+static Prog makeProg(const char *name, const char *vs, const char *fs, const std::string &defs = "", bool vsCommon = false,
+                     bool fsCommon = true, bool optional = false) {
   Prog p;
-  p.id = glCreateProgram();
-  GLuint a = compileStage(GL_VERTEX_SHADER, name, vs, vsCommon, defs), b = compileStage(GL_FRAGMENT_SHADER, name, fs, fsCommon, defs);
-  glAttachShader(p.id, a);
-  glAttachShader(p.id, b);
-  glLinkProgram(p.id);
-  GLint ok;
-  glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
-  if (!ok) {
-    char log[4096];
-    glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
-    fprintf(stderr, "link %s failed:\n%s\n", name, log);
-    exit(1);
+  GLuint a = compileStage(GL_VERTEX_SHADER, name, vs, vsCommon, defs);
+  GLuint b = a ? compileStage(GL_FRAGMENT_SHADER, name, fs, fsCommon, defs) : 0;
+  if (a && b) {
+    p.id = glCreateProgram();
+    if (p.id) {
+      glAttachShader(p.id, a);
+      glAttachShader(p.id, b);
+      glLinkProgram(p.id);
+      GLint ok = 0;
+      glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+      if (!ok) {
+        char log[4096]{};
+        glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
+        fprintf(stderr, "link %s failed:\n%s\n", name, log);
+        glDeleteProgram(p.id);
+        p.id = 0;
+      }
+    } else {
+      fprintf(stderr, "cannot create program %s\n", name);
+    }
   }
-  glDeleteShader(a);
-  glDeleteShader(b);
+  if (a) glDeleteShader(a);
+  if (b) glDeleteShader(b);
+  if (!p.id) {
+    if (!optional) exit(1);
+    return p;
+  }
   GLuint k = glGetUniformBlockIndex(p.id, "Frame");
   if (k != GL_INVALID_INDEX) glUniformBlockBinding(p.id, k, 0);
   p.use();
@@ -4615,7 +4635,8 @@ struct DisplayMap {
   bool prepare(int w, int h) {
     if (w <= 0 || h <= 0) return false;
     if (canvas.fb && w == canvas.w && h == canvas.h) return true;
-    if (!finish.id) finish = makeProg("HDR output", VS_FULL, FS_DISPLAY, "", false, false);
+    if (!finish.id) finish = makeProg("HDR output", VS_FULL, FS_DISPLAY, "", false, false, true);
+    if (!finish.id) return false;
     Renderer::freeTarget(canvas);
     canvas = Renderer::makeTarget(w, h, GL_RGBA16F, false);
     const bool ready = canvas.fb && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -75348,7 +75369,10 @@ struct Game {
     return v;
   }
   void frame(float dt, GLuint fb, int pw, int ph, float scale) {
-    if (in.hit[K_PERF]) meter = FrameMeter{!meter.on};
+    if (in.hit[K_PERF]) {
+      in.hit[K_PERF] = false;  // a high-refresh frame may run no simulation ticks
+      meter = FrameMeter{!meter.on};
+    }
     dt = std::min(dt, .05f);
     View v = advance(dt);
     mix();
@@ -75479,27 +75503,24 @@ struct Pacer {
       }
     }
   }
-  // Seconds to hold a finished picture back so that it goes out on the right beat. Whether handing it over waits for the screen differs from system to system:
-  // if it does, flip tells where the beat is, and if not, an even distance to the last one has to do; the hair less lets a delay that crept in wear off.
-  double wait(double t) {
 #ifndef __APPLE__
-    // Absolute deadlines avoid accumulating sleep jitter. Leave a small lead
-    // for the swap to meet vblank. Rebase after stalls, drags and restores.
+  // Submit the finished image immediately. HDR conversion, GPU interop and
+  // a blocking swap all count towards the interval. Only sleep what remains
+  // before the next input sample, on an absolute clock to avoid timer drift.
+  double idle(double now) {
     const double interval = 1 / hz;
-    if (flip == 0 || t - flip > 2 * interval) {
-      due = t;
-      return 0;
-    }
-    if (fabs(due - flip) > interval * .7) due = flip;
+    if (due <= 0 || last < due - interval || last > due + interval) due = last;
     due += interval;
-    if (t > due + interval * .5) due = t;
-    return std::max(0., due - t - (loose ? 0. : .002));
+    if (now >= due + interval) due = now;  // don't burst after a stall or restore
+    return std::max(0., due - now);
+  }
 #else
+  // Hold a finished picture back so it goes out on the right display beat.
+  double wait(double t) {
     double e = (each > 1 || loose) && flip > 0 ? std::max(flip + (each - .45) / hz, due + (each - .002) / hz) : t;
     if (e < t || e - t > .1) e = t;
     due = e;
     return e - t;
-#endif
   }
   // The picture was handed over from a to b. For a window that nobody sees, and on some systems always, the program is not held up then: it would draw hundreds
   // a second and empty the battery. Half a second of that and the clock keeps the beat, until the screen does again.
@@ -75519,6 +75540,7 @@ struct Pacer {
     }
     flip = b;
   }
+#endif
 };
 
 #ifndef GAME_TEST
@@ -75534,8 +75556,9 @@ struct LinuxHDR {
   X11Window child = 0;
   bool createChild(Display *display, X11Window parent) {
     xDisplay = display;
+    XSetWindowAttributes attrs{};
     child = XCreateWindow(display, parent, 0, 0, 1, 1, 0, CopyFromParent, InputOutput,
-                          CopyFromParent, 0, nullptr);
+                          CopyFromParent, CWBorderPixel, &attrs);
     if (!child) return false;
     XSync(display, False);
     return true;
@@ -76676,15 +76699,9 @@ struct Window {
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
   void show() {
-    double t = plat::now();
-    const double due = t + pace.wait(t);
-    if (due > t) {
-      glFlush();
-      if (t = plat::now(); t < due) plat::nap(due - t);
-      t = plat::now();
-    }
     if (!output.present()) plat::swap();
-    pace.shown(t, plat::now());
+    double idle = pace.idle(plat::now());
+    if (idle > 0) plat::nap(idle);
   }
   void picture() {
     if (busy) return;
@@ -76967,11 +76984,13 @@ struct Window {
     cmap = XCreateColormap(dpy, root, vi->visual, AllocNone);
     XSetWindowAttributes swa{};
     swa.colormap = cmap;
-    swa.background_pixel = 0;
+    // The chosen GLX visual may have a different depth from the X root.
+    // Even a zero-width border cannot inherit a pixmap of the wrong depth.
+    swa.border_pixel = swa.background_pixel = 0;
     swa.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
                      PointerMotionMask | StructureNotifyMask | FocusChangeMask;
     win = XCreateWindow(dpy, root, (sw - pw) / 2, (sh - ph) / 2, (unsigned)pw, (unsigned)ph, 0, vi->depth,
-                        InputOutput, vi->visual, CWColormap | CWBackPixel | CWEventMask, &swa);
+                        InputOutput, vi->visual, CWColormap | CWBackPixel | CWBorderPixel | CWEventMask, &swa);
     XFree(vi);
 
     XStoreName(dpy, win, "Gridlock '02");
@@ -77164,15 +77183,9 @@ struct Window {
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
   void show() {
-    double t = now();
-    const double due = t + pace.wait(t);
-    if (due > t) {
-      glFlush();
-      if (t = now(); t < due) usleep((useconds_t)((due - t) * 1e6));
-      t = now();
-    }
     if (!output.present()) glXSwapBuffers(dpy, win);
-    pace.shown(t, now());
+    double idle = pace.idle(now());
+    if (idle > 0) usleep((useconds_t)(idle * 1e6));
   }
   void picture() {
     if (busy) return;
@@ -77270,6 +77283,19 @@ static std::wstring utf16(const char *s) {
   MultiByteToWideChar(CP_UTF8, 0, s, -1, &w[0], (int)w.size());
   w.resize(wcslen(w.c_str()));
   return w;
+}
+// Read the user's regional overrides without changing CRT locale or save-file formatting.
+[[maybe_unused]] static std::string regionalDate(int year, int month, int day, bool &h24) {
+  wchar_t hours[4]{}, date[96]{};
+  h24 = !GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_ITIME, hours, 4) || hours[0] != L'0';
+  SYSTEMTIME q{};
+  q.wYear = (WORD)year;
+  q.wMonth = (WORD)month;
+  q.wDay = (WORD)day;
+  char out[384]{};
+  if (!GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &q, nullptr, date, 96) ||
+      !WideCharToMultiByte(CP_UTF8, 0, date, -1, out, (int)sizeof out, nullptr, nullptr)) return {};
+  return out;
 }
 [[noreturn]] static void fail(const char *why) {
   fprintf(stderr, "%s\n", why);
