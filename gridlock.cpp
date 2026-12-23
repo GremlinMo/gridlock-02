@@ -13,7 +13,7 @@
 //  Build & run (Linux, requires X11, OpenGL, ALSA and Cairo development headers):
 //
 //    clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lcairo
-//    For automatic HDR10 output, also install the Vulkan development headers and append -DGRIDLOCK_VULKAN_HDR -lvulkan.
+//    For automatic HDR10 output, also install the Vulkan development headers and append -DGRIDLOCK_VULKAN_HDR -ldl.
 //    ./gridlock
 //
 //  Build & run (Windows 10/11, MinGW-w64 POSIX, x86-64):
@@ -79,7 +79,9 @@
 #include <X11/keysym.h>
 #ifdef GRIDLOCK_VULKAN_HDR
 #define VK_USE_PLATFORM_XLIB_KHR
+#define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#include <dlfcn.h>
 #endif
 #undef Font
 #undef Window
@@ -2196,7 +2198,8 @@ in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ vec2 e=1./vec2(textu
 )GLSL";
 static const char *FS_POST = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uHeadroom;
-float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
+// Only the resolved scene has the exact viewport size at every adaptive step.
+float lin(vec2 u){ ivec2 sz=textureSize(uTex,0); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec2 u=q; float t=uTime;
@@ -3157,6 +3160,7 @@ struct Renderer {
   GLuint noise = 0, wear = 0, wave = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, leaf = 0, lDat = 0, lIdx = 0, smTex = 0,
          smFb[CASC] = {}, keepTex = 0, keepFb[2] = {}, roofTex = 0, roofFb = 0;
   int W = 0, H = 0;
+  int msW = 0, msH = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
   static const int BL = 5;
   Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL];
@@ -3639,22 +3643,31 @@ struct Renderer {
     if (w == W && h == H) return;
     W = w;
     H = h;
-    if (msFb) {
-      glDeleteFramebuffers(1, &msFb);
-      glDeleteRenderbuffers(1, &msCol);
-      glDeleteTextures(1, &msDep);
+    // One adaptive step down still fits the existing multisample buffers.
+    // Use their upper resolution again when detail returns. A deeper drop or
+    // window resize releases them. No second colour or depth buffer is kept.
+    const bool fits = quality == ADAPTIVE && !software && w <= msW && h <= msH &&
+                      fabsf(msW * .88f - w) < 1.5f && fabsf(msH * .88f - h) < 1.5f;
+    if (!msFb || (!fits && (w != msW || h != msH))) {
+      msW = w;
+      msH = h;
+      if (msFb) {
+        glDeleteFramebuffers(1, &msFb);
+        glDeleteRenderbuffers(1, &msCol);
+        glDeleteTextures(1, &msDep);
+      }
+      glGenFramebuffers(1, &msFb);
+      glBindFramebuffer(GL_FRAMEBUFFER, msFb);
+      glGenRenderbuffers(1, &msCol);
+      glBindRenderbuffer(GL_RENDERBUFFER, msCol);
+      glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
+      glGenTextures(1, &msDep);
+      glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
+      glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
+                             0);  // a texture, so the post passes can read depth without a resolve
     }
-    glGenFramebuffers(1, &msFb);
-    glBindFramebuffer(GL_FRAMEBUFFER, msFb);
-    glGenRenderbuffers(1, &msCol);
-    glBindRenderbuffer(GL_RENDERBUFFER, msCol);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
-    glGenTextures(1, &msDep);
-    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
-                           0);  // a texture, so the post passes can read depth without a resolve
     for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
@@ -60162,6 +60175,9 @@ static const Gap GAPS[] = {{"Seven-Stair Gap", {-41, 1, 30.4f}, {-31, 3, 36}, {-
                            {"Angel Steps Gap", {529, 4.5f, -1172.6f}, {559, 7, -1160}, {526, 2.3f, -1191}, {562, 2.8f, -1176.6f}, 1000},
                            {"Angel Steps Gap", {531, 2.3f, -1192.6f}, {557, 4.5f, -1180}, {526, 1.2f, -1212}, {562, 1.8f, -1194.3f}, 500}};
 
+// Shared by the counter, replays, payouts and the save reader. Windows long is 32 bits.
+static constexpr long long SCORE_LIMIT = 1000000000000LL;
+static constexpr long CASH_LIMIT = 999999999L;
 struct Combo {
   bool on = false;
   std::vector<std::string> names;
@@ -60169,6 +60185,14 @@ struct Combo {
   int mult = 0;
   float timer = 0;
   int rail = -1;
+  long long whole() const {
+    // Consecutive perfect landings can keep compounding the same combo.
+    return base > 0 ? (long long)std::min<double>(base, SCORE_LIMIT) : 0;
+  }
+  long long points() const {
+    const long long ticks = whole(), factor = std::max(1, mult);
+    return ticks > SCORE_LIMIT / factor ? SCORE_LIMIT : ticks * factor;
+  }
 };
 struct TrickRec {
   bool valid = false, bail = false;
@@ -60281,8 +60305,8 @@ struct Skater {
   }
   void bank() {
     if (!cb.on) return;
-    long long v = (long long)cb.base * std::max(1, cb.mult);
-    score += v;
+    const long long v = cb.points();
+    score = std::min(score + v, SCORE_LIMIT);
     best = std::max(best, v);
     int m = cb.mult;
     lastBankT = 0;
@@ -60290,7 +60314,7 @@ struct Skater {
     last.pts = rec.pts = v;
     if (v >= 100) {
       const char *w = v >= 20000 ? "LEGENDARY!  " : v >= 8000 ? "UNREAL!  " : v >= 2500 ? "SICK!  " : v >= 900 ? "SOLID!  " : v >= 300 ? "NICE!  " : "";
-      banner = m > 1 ? fmt("%s%s x %d = %s", w, commas((long)cb.base).c_str(), m, commas(v).c_str()) : fmt("%s+%s", w, commas(v).c_str());
+      banner = m > 1 ? fmt("%s%s x %d = %s", w, commas(cb.whole()).c_str(), m, commas(v).c_str()) : fmt("%s+%s", w, commas(v).c_str());
       bannerT = 0;
       bannerKind = v >= 2500 ? 2 : 1;
     }
@@ -60308,7 +60332,7 @@ struct Skater {
     rec.bail = bail;
     rec.title = comboTitle();
     if (rec.title.empty()) rec.title = why;
-    rec.pts = (long long)cb.base * std::max(1, cb.mult);
+    rec.pts = cb.points();
     last = rec;
   }
 
@@ -69918,13 +69942,14 @@ static void stuntStep(float dt) {
   }
   held = b && (b->man || b->burn > .5f || b->slideD > 6);
   if (sk8.cb.on && !busy && (sk8.cb.timer -= dt) <= 0) {
-    long v = (long)sk8.cb.base * std::max(1, sk8.cb.mult);
+    const long long v = sk8.cb.points();
     int m = sk8.cb.mult;
     sk8.bank();
     sk8.rec.valid = false;
-    if (hero.mode == PM_CAR && v >= 200) {
-      hero.cash += v / 10;
-      if (m > 1) gDash.say(fmt("STYLE x%d", m), "+$" + commas(v / 10), 0x7ae0ff, 2.6f);
+    if (hero.mode == PM_CAR && v >= 200 && hero.cash < CASH_LIMIT) {
+      const long award = (long)std::min(v / 10, (long long)CASH_LIMIT - hero.cash);
+      hero.cash += award;
+      if (m > 1) gDash.say(fmt("STYLE x%d", m), "+$" + commas(award), 0x7ae0ff, 2.6f);
       snd.play(SX_CASH, .4f);
     }
     gEvents.push(EV_TRICK, hero.p, (float)v, hero.veh, 0);
@@ -73258,7 +73283,8 @@ struct Places {
     c.dent = -1;
     c.soft = false;
     c.hitT = 9;
-    c.lights &= ~VL_FIRE;
+    c.boil = c.stuck = 0;
+    c.lights &= ~(VL_FIRE | VL_HORN);
     memset(c.d, 0, sizeof c.d);
     memset(c.dv, 0, sizeof c.dv);
     memset(c.set, 0, sizeof c.set);
@@ -78436,7 +78462,7 @@ struct Hud {
         multKick = 1;
       }
       multKick = damp(multKick, 0, 7, dt);
-      std::string base = commas((long)k.cb.base), m = fmt("x%d", k.cb.mult);
+      std::string base = commas(k.cb.whole()), m = fmt("x%d", k.cb.mult);
       float wb = ink.width(FN_STEN, 37, base), wm = n > 1 ? 16 + ink.width(FN_STEN, 37, m) : 0, x = X - (wb + wm) / 2,
             w = std::max(wb + wm, n > 1 ? ink.width(FN_BODY, 18, line) : 0.f);
       ink.shade(X - w * .5f - 34, yb - 82, w + 68, 86, 30, 26, C(Ink::NIGHT, .52f));
@@ -80122,7 +80148,7 @@ struct SaveData {
   template <class V>
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
-    v.num("cash", cash, 0, 999999999);
+    v.num("cash", cash, 0, CASH_LIMIT);
     v.num("seconds", secs, 0, 1e9);
     v.cars("rides", rides);
     v.num("ride", pick, 0, 31);
@@ -80140,9 +80166,9 @@ struct SaveData {
     v.num("lap", lap, 0, 3600);
     v.set("wanted", list, VK_N);
     v.num("hour", hour, 0, 23.999);
-    v.num("score", score, 0, 1e12);
-    v.num("combo", combo, 0, 1e12);
-    v.num("earned", earned, 0, 1e12);
+    v.num("score", score, 0, SCORE_LIMIT);
+    v.num("combo", combo, 0, SCORE_LIMIT);
+    v.num("earned", earned, 0, SCORE_LIMIT);
     v.row("meters", way, 4, 0, 1e10);
     v.num("air", air, 0, 999);
     v.num("top", top, 0, 999);
@@ -82120,6 +82146,34 @@ struct Pacer {
 
 #ifndef GAME_TEST
 #if defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR)
+// Open Vulkan at the first HDR probe so PCs without the loader can still start in SDR.
+#define VULKAN_CALLS(X) X(vkAcquireNextImageKHR) X(vkAllocateCommandBuffers) X(vkAllocateMemory) X(vkBeginCommandBuffer) X(vkBindImageMemory) \
+  X(vkCmdBlitImage) X(vkCmdPipelineBarrier) X(vkCreateCommandPool) X(vkCreateDevice) X(vkCreateFence) X(vkCreateImage) X(vkCreateInstance) \
+  X(vkCreateSemaphore) X(vkCreateSwapchainKHR) X(vkCreateXlibSurfaceKHR) X(vkDestroyCommandPool) X(vkDestroyDevice) X(vkDestroyFence) \
+  X(vkDestroyImage) X(vkDestroyInstance) X(vkDestroySemaphore) X(vkDestroySurfaceKHR) X(vkDestroySwapchainKHR) X(vkDeviceWaitIdle) \
+  X(vkEndCommandBuffer) X(vkEnumerateDeviceExtensionProperties) X(vkEnumeratePhysicalDevices) X(vkFreeMemory) X(vkGetDeviceProcAddr) \
+  X(vkGetDeviceQueue) X(vkGetImageMemoryRequirements) X(vkGetPhysicalDeviceExternalSemaphoreProperties) X(vkGetPhysicalDeviceFormatProperties) \
+  X(vkGetPhysicalDeviceImageFormatProperties2) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceProperties2) \
+  X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
+  X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetSwapchainImagesKHR) X(vkQueuePresentKHR) X(vkQueueSubmit) X(vkResetFences) X(vkWaitForFences)
+#define X(name) static PFN_##name name;
+VULKAN_CALLS(X)
+#undef X
+static bool loadVulkan() {
+  static const bool ok = [] {
+    void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return false;
+    bool all = true;
+#define X(name) all = (name = (PFN_##name)dlsym(lib, #name)) && all;
+    VULKAN_CALLS(X)
+#undef X
+    if (!all) dlclose(lib);
+    return all;
+  }();
+  return ok;
+}
+#undef VULKAN_CALLS
+
 // GLX does not label a window as PQ. Only hand presentation to Vulkan if the
 // window system (e.g. Gamescope) explicitly offers a 10-bit HDR10 swapchain.
 // GL writes the final, top-down BT.2020/PQ picture directly into GPU memory
@@ -82209,6 +82263,7 @@ struct LinuxHDR {
     ci.pApplicationInfo = &app;
     ci.enabledExtensionCount = 3;
     ci.ppEnabledExtensionNames = extensions;
+    if (!loadVulkan()) return false;
     VkInstance created{};
     if (vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return false;
     instance = created;
@@ -82534,14 +82589,18 @@ struct LinuxHDR {
     *this = LinuxHDR();
     peakNits = peak;
   }
+  bool sizeFailed = false;
   bool open(Display *display, X11Window window, int w, int h) {
     if (instance) close();
-    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) {
+    const bool ready = display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window);
+    sizeFailed = false;
+    if (ready && resize(w, h)) {
       XMapWindow(display, child);
       XFlush(display);
       return true;
     }
     close();
+    sizeFailed = ready;  // the device was compatible, but the swapchain or shared frames could not be made
     return false;
   }
   GLuint begin(int w, int h) {
@@ -82649,7 +82708,11 @@ struct DesktopOutput {
       hdr.peakNits = peak = nits("GRIDLOCK_HDR_PEAK", 1000, 250, 10000);
       if (hdr.open(window.dpy, window.win, w, h))
         fprintf(stderr, "Linux HDR10 active, %d x %d, peak %.0f nits.\n", w, h, peak);
-      else
+      else if (hdr.sizeFailed) {
+        failedWidth = w;
+        failedHeight = h;
+        fprintf(stderr, "Could not allocate HDR10 at %d x %d. Using SDR until resized.\n", w, h);
+      } else
         fprintf(stderr, "No compatible HDR10 surface or shared GL/Vulkan device. Using SDR.\n");
     }
     if (!hdr.device) return 0;

@@ -36,7 +36,7 @@ clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lc
 
 Press **F11** to toggle full screen. Movement uses physical key positions, so WASD works as ZQSD on a French keyboard.
 
-For optional HDR10 output, install `libvulkan-dev` and add `-DGRIDLOCK_VULKAN_HDR -lvulkan` at the end of the build command. Enable HDR in your compositor first. The game checks for an HDR10 surface and a single GPU that supports sharing memory and semaphores between OpenGL and Vulkan. A regular X11 desktop usually reports SDR.
+For optional HDR10 output, install `libvulkan-dev` and add `-DGRIDLOCK_VULKAN_HDR -ldl` at the end of the build command. The game loads Vulkan when it checks for HDR support. Without the Vulkan loader it starts in SDR. Enable HDR in your compositor first. The game checks for an HDR10 surface and a single GPU that supports sharing memory and semaphores between OpenGL and Vulkan. A regular X11 desktop usually reports SDR.
 
 ## Run it on Windows
 
