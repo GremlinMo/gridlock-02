@@ -33162,13 +33162,16 @@ struct FaceBasis {
       }
   }
 };
-static Mesh gHands[2];  // open and closed
+static Mesh gHands[3];  // open, closed and holding the receiver
 static void netHand(Mesh &o, int grip, float h);
 static FaceBasis gFaceStore;
 static std::future<void> gFaceJob;
 static void startFaces() {
   if (!gFaceJob.valid()) gFaceJob = std::async(std::launch::async, [] {
-      std::thread hand([] { netHand(gHands[0], 0, .0031f); }), fist([] { netHand(gHands[1], 1, .0031f); });
+      std::thread hand([] {
+        netHand(gHands[0], 0, .0031f);
+        netHand(gHands[2], 2, .0031f);
+      }), fist([] { netHand(gHands[1], 1, .0031f); });
       gFaceStore.build();
       hand.join();
       fist.join();
@@ -34250,9 +34253,10 @@ void BustMaker::beard() {
 }
 
 // ---- faces in motion ----
-struct Mood {  // what a face is doing just now
+struct Mood {  // expression and gestures
   float talk = 0, smile = 0, brow = 0, shut = 0;  // speaking; mouth corners up (or down); brows up (or down); eyes closed
   bool still = false;                              // no blinking, for the unconscious
+  int callHand = -1;
 };
 static vec3 gWatch{0, -1e6f, 0}, gLens{0, -1e6f, 0};  // whom people look at when he is near, and where the picture is taken from
 static float gLensZoom = 1;
@@ -34588,8 +34592,11 @@ struct HandSculpt {
       bone.push_back({{.004f, .0005f, z * .42f}, knuckle, .0128f, .0112f, 0});
       bone.push_back({knuckle + vec3{-.002f, .0030f, 0}, knuckle + vec3{.003f, .0026f, 0}, .0088f, .0086f, 0});
       bone.push_back({{.010f, .0066f, z * .42f}, knuckle + vec3{-.006f, .0066f, 0}, .0050f, .0046f, 0});
-      float A = grip ? 1.0f : .22f + .06f * i;
-      const float turn[] = {grip ? 1.25f : .36f, grip ? .5f : .20f}, part[] = {.46f, .29f, .25f};
+      // On a call the last two fingers lie across the back of the case.
+      // Let the fingertips hook around it, leaving the earpiece exposed.
+      const bool call = grip == 2;
+      float A = call ? .16f - .05f * i : grip ? 1.0f : .22f + .06f * i;
+      const float turn[] = {call ? .42f - .075f * i : grip ? 1.25f : .36f, call ? .55f : grip ? .5f : .20f}, part[] = {.46f, .29f, .25f};
       vec3 c = knuckle;
       for (int k = 0; k < 3; k++) {
         const vec3 d = norm(vec3{cosf(A), -sinf(A), (1.5f - i) * (grip ? -.02f : .055f)}), e = c + d * (Ln[i] * part[k] * (k == 0 ? 1.10f : 1));
@@ -34604,8 +34611,8 @@ struct HandSculpt {
       }
     }
     // the ball of the thumb, the thumb, the heel of the hand
-    const vec3 t0{.014f, -.007f, .017f}, d0 = grip ? norm(vec3{.62f, -.62f, .48f}) : norm(vec3{.74f, -.36f, .60f}), t1 = t0 + d0 * .038f, d1 = grip ? norm(vec3{.74f, -.62f, -.12f}) : norm(vec3{.90f, -.28f, .34f}),
-               t2 = t1 + d1 * .031f, d2 = grip ? norm(vec3{.72f, -.50f, -.42f}) : norm(vec3{.97f, -.20f, .16f}), t3 = t2 + d2 * .021f;
+    const vec3 t0{.014f, -.007f, .017f}, d0 = grip == 2 ? norm(vec3{.70f, -.14f, .70f}) : grip ? norm(vec3{.62f, -.62f, .48f}) : norm(vec3{.74f, -.36f, .60f}), t1 = t0 + d0 * .038f, d1 = grip == 2 ? norm(vec3{.91f, -.43f, -.02f}) : grip ? norm(vec3{.74f, -.62f, -.12f}) : norm(vec3{.90f, -.28f, .34f}),
+               t2 = t1 + d1 * .031f, d2 = grip == 2 ? norm(vec3{.90f, -.41f, -.24f}) : grip ? norm(vec3{.72f, -.50f, -.42f}) : norm(vec3{.97f, -.20f, .16f}), t3 = t2 + d2 * .021f;
     bone.push_back({t0, t1, .0150f, .0118f, 0});
     bone.push_back({t1, t2, .0108f, .0098f, 5});
     bone.push_back({t2, t3, .0104f, .0084f, 5});
@@ -34636,7 +34643,7 @@ struct HandSculpt {
 };
 static void netHand(Mesh &o, int grip, float h) {
   const HandSculpt f(grip);
-  const vec3 lo{-.012f, grip ? -.082f : -.092f, -.052f}, hi{grip ? .118f : .168f, .024f, .080f};
+  const vec3 lo{-.012f, grip ? -.082f : -.092f, -.052f}, hi{grip == 1 ? .118f : .168f, .024f, .080f};
   const int nx = (int)((hi.x - lo.x) / h) + 2, ny = (int)((hi.y - lo.y) / h) + 2, nz = (int)((hi.z - lo.z) / h) + 2;
   std::vector<float> d(nx * ny * nz);
   std::vector<int> id(nx * ny * nz, -1);
@@ -36111,7 +36118,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       sk.tube(w, 6, Q == 2 ? 20 : Q ? 12 : 7, 0, 0);
       sk.fab = fab0;
     }
-    stamp(m, close_ ? gHands[grip > .5f] : handMesh(grip > .5f, std::min(Q, 1)), frame(hx, pm * (L.fem ? -.90f : -1.f), (q ? cross(-pm, hx) : cross(hx, -pm)) * (L.fem ? .88f : 1.f), ha, hs), pal);
+    stamp(m, close_ ? gHands[mood.callHand == q ? 2 : grip > .5f] : handMesh(grip > .5f, std::min(Q, 1)), frame(hx, pm * (L.fem ? -.90f : -1.f), (q ? cross(-pm, hx) : cross(hx, -pm)) * (L.fem ? .88f : 1.f), ha, hs), pal);
     sk.fine = 1;
     if (L.hold == 1 && !q) {
       m.X = frame(hx, -pm, cross(hx, -pm), ha);
@@ -56745,6 +56752,7 @@ static Wardrobe gWardrobe;
 static Mood moodOf(const NpcS &n) {
   Mood m;
   m.talk = n.talk;
+  if (n.hold == HD_CALL && n.phone > .10f && (n.pose == PK_NONE || n.pose == PK_SIT)) m.callHand = (n.kit & KT_LEFT) ? 0 : 1;
   m.smile = .9f * n.cheer - .4f * n.react;
   m.brow = .5f * n.cheer + .8f * n.react;
   if (n.pose == PK_FALLEN) m.still = true, m.shut = 1, m.smile = -.4f;
@@ -56873,7 +56881,7 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
         // Follow a small turn of the head without pulling the elbow sideways.
         const float turn = clampf(dot(lk, out), -.35f, .35f);
         j[fr ? J_SHR : J_SHL] += (F * .009f - U * .015f) * (w * sc);
-        const vec3 wrist = hd + out * .125f + F * (.059f - .045f * turn) - U * .074f;
+        const vec3 wrist = hd + out * .125f + F * (.057f - .045f * turn) - U * .080f;
         const vec3 guide = F - U * .50f + out * (.54f - .24f * turn + 2.4f * w * (1 - w));
         reach(fr, wrist, w, guide, out * -.075f);
         break;
@@ -57112,8 +57120,8 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
         const vec3 thumb = cross(along, palm) * (left ? -1.f : 1.f);
         const bool reading = n.hold == HD_TEXT;
         const vec3 top = reading ? along * .19f + thumb : along * .77f - thumb * .64f;
-        const vec3 centre = wrist + along * (L.fem ? .056f : .064f) + palm * (L.fem ? .026f : .029f) +
-                            thumb * (reading ? .020f : -.012f);
+        const vec3 centre = reading ? wrist + along * (L.fem ? .056f : .064f) + palm * (L.fem ? .026f : .029f) + thumb * .020f
+                                    : wrist + along * (L.fem ? .067f : .072f) + palm * (L.fem ? .028f : .031f) - thumb * (L.fem ? .024f : .018f);
         const mat4 save = b.X;
         b.X = mTrans(centre) * mQuat(qbasis(top, palm));
         b.st = S(0x263344, M_PLAIN, .37f);
