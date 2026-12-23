@@ -77383,6 +77383,9 @@ static void (*tell)(const Event &);
 static bool grabbed = false, wide = false;
 static POINT held;  // where the pointer was when it was taken
 static WINDOWPLACEMENT before = {sizeof before};
+static bool needsFit = false;    // the window or its monitor may have changed size
+static int refits = 0;           // how often the size may still be corrected
+static ULONGLONG leftFull = 0;   // when full screen was left; 0 once the player takes hold of the frame
 static float absoluteX = -1, absoluteY = -1;
 
 static std::wstring utf16(const char *s) {
@@ -77547,6 +77550,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
       if (LOWORD(a) == WA_INACTIVE) send(Do::AWAY);
       return 0;
     case WM_ENTERSIZEMOVE:
+      leftFull = 0;
       SetTimer(w, 1, USER_TIMER_MINIMUM, nullptr);
       return 0;
     case WM_EXITSIZEMOVE:
@@ -77556,17 +77560,18 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_TIMER:
       send(Do::TICK);
       return 0;
-    case WM_SIZE:
-      if (grabbed) hold();
-      send(Do::PLACE);
-      return 0;
-    case WM_MOVE:
     case WM_DISPLAYCHANGE:
+      refits = 10;
+      // fall through
+    case WM_SIZE:
+    case WM_MOVE:
+      needsFit = true;
       if (grabbed) hold();
       send(Do::PLACE);
       return 0;
     case WM_DPICHANGED: {
       const RECT *r = (const RECT *)b;
+      needsFit = true;
       if (!wide) SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
       return 0;
     }
@@ -77678,11 +77683,45 @@ void hide() {
 
   ShowWindow(win, SW_HIDE);
 }
+// Under Wine a late answer from the window manager can undo a change to or from full screen. These two notice that and repair it.
+static bool monitor(RECT &r) {
+  MONITORINFO i;
+  i.cbSize = sizeof i;
+  if (!GetMonitorInfoW(MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST), &i)) return false;
+  r = i.rcMonitor;
+  return true;
+}
+// Full screen has just been left, but the restored window is still as large as the monitor, which it was not before.
+static bool stale() {
+  if (wide || !leftFull || GetTickCount64() - leftFull > 3000 || before.showCmd == SW_SHOWMAXIMIZED || IsIconic(win) || IsZoomed(win)) return false;
+  RECT m, r;
+  if (!monitor(m) || !GetWindowRect(win, &r)) return false;
+  auto large = [&](const RECT &q) { return q.right - q.left >= m.right - m.left && q.bottom - q.top >= m.bottom - m.top; };
+  return large(r) && !large(before.rcNormalPosition);
+}
+// True when the window had to be put back.
+static bool fit() {
+  if (!wide) {
+    if (!stale()) return false;
+    WINDOWPLACEMENT p = before;
+    p.showCmd = SW_SHOWNOACTIVATE;
+    SetWindowPlacement(win, &p);
+    return true;
+  }
+  RECT m, r;
+  if (IsIconic(win) || !monitor(m) || !GetWindowRect(win, &r) || EqualRect(&r, &m)) return false;
+  SetWindowPos(win, nullptr, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+  return true;
+}
 void pump() {
   MSG m;
   while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
     TranslateMessage(&m);
     DispatchMessageW(&m);
+  }
+  if (needsFit && refits > 0) {
+    needsFit = false;  // before the call: a correction sends WM_SIZE at once, which asks for another look
+    if (fit()) refits--;
   }
 }
 void swap() { SwapBuffers(dc); }
@@ -77706,16 +77745,20 @@ bool seen() { return !IsIconic(win); }
 bool full() { return wide; }
 void toggleFull() {
   const LONG_PTR style = GetWindowLongPtrW(win, GWL_STYLE);
+  const bool keep = stale();  // the place to return to is still the last one
   wide = !wide;
+  needsFit = true;
+  refits = 10;
   if (wide) {
     MONITORINFO i;
     i.cbSize = sizeof i;
-    GetWindowPlacement(win, &before);
+    if (!keep) GetWindowPlacement(win, &before);
     GetMonitorInfoW(MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST), &i);
     SetWindowLongPtrW(win, GWL_STYLE, (style & ~(LONG_PTR)WS_OVERLAPPEDWINDOW) | WS_POPUP);
     SetWindowPos(win, HWND_TOP, i.rcMonitor.left, i.rcMonitor.top, i.rcMonitor.right - i.rcMonitor.left, i.rcMonitor.bottom - i.rcMonitor.top,
                  SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
   } else {
+    leftFull = GetTickCount64();
     SetWindowLongPtrW(win, GWL_STYLE, (style & ~(LONG_PTR)WS_POPUP) | WS_OVERLAPPEDWINDOW);
     SetWindowPlacement(win, &before);
     SetWindowPos(win, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
