@@ -74376,6 +74376,7 @@ static inline void vput(num x, num y, num z, num u, num v) {
   q.d[3] = (uint8_t)(sat(DA) * 255 + .5);
   F.v.push_back(q);
 }
+static Vec<float> floats(int n) { return Vec<float>(size_t(n)); }  // zeroes in single precision, which rounds alike in both editions
 static void vcell(num x0, num y0, num x1, num y1) {  // two triangles, u and v from 0 to 1; the same as six vput, but packed once
   vput(x0, y0, 0, 0, 0);
   Vtx a = F.v.back(), b = a, c = a, d = a;
@@ -74409,6 +74410,7 @@ static void batch(int tex) {  // starts a new run of triangles when something ab
   bTex = tex;
 }
 static void frameBegin() {
+  if (F.v.capacity() < 48000) F.v.reserve(48000);  // the fullest frame has about half of that
   F.v.clear();
   F.b.clear();
   bDepth = bClear = false;
@@ -75164,7 +75166,7 @@ const num HALFW = .38;
 // is in front is lit. What never moves is worked out once.
 // The dots of a cell lie next to each other in memory: the band runs down through many rows, and this is twice as fast.
 static inline int dotAt(int x, int y) { return ((y >> 2) * BC + (x >> 1)) * 8 + (y & 3) * 2 + (x & 1); }
-Vec<num> dotZ, dotL, dotH, dotS;            // of each dot: how near, how light, hue, saturation
+Vec<float> dotZ, dotL, dotH, dotS;          // of each dot: how near, how light, hue, saturation
 Vec<int> dotI;                              // the point of the band in it, or -1
 Vec<num> floorS;                            // where the band's shadow falls
 Vec<num> colF, colD, colC, colM, colN;      // of each slice: how far along, how fast it turns, cosine of its angle, step across, two directions
@@ -75251,15 +75253,17 @@ void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
     u += clamp(.92 / (most * big), TAU / NU, .03);
     const num dv = 2 * HALFW / m;
     colM[i] = dv;
-    for (int j = 0; j < m; j++) {
+    // off the glass on one side altogether, as most of it is while it flies apart
+    const num ka = scale * 3.6 / (3.6 - z0 + HALFW * zv), kb = scale * 3.6 / (3.6 - z0 - HALFW * zv), xa = (x0 - HALFW * xv) * ka, xb = (x0 + HALFW * xv) * kb, ya = (y0 - HALFW * yv) * ka, yb = (y0 + HALFW * yv) * kb;
+    const bool gone = fmax(xa, xb) < -cx || fmin(xa, xb) > DW - cx || fmax(ya, yb) < cy - DH || fmin(ya, yb) > cy;
+    for (int j = 0; j < m && !gone; j++) {
       const num v = (j + .5) * dv - HALFW, z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
       const int ix = int(cx + (x0 + v * xv) * k), iy = int(cy - (y0 + v * yv) * k);
       if (ix < 0 || iy < 0 || ix >= DW || iy >= DH) continue;
       const int q = dotAt(ix, iy);
-      const num was = dotZ[q];  // written either way: which is nearer is a coin toss, and guessing it wrong costs more than the store
-      const int who = dotI[q];
-      dotI[q] = who + int(z > was) * (i * 128 + j - who);
-      dotZ[q] = fmax(was, z);
+      if (z <= dotZ[q]) continue;
+      dotZ[q] = float(z);
+      dotI[q] = i * 128 + j;
     }
     for (int j = 0; j < 24; j++) {  // its shadow on the floor, whose squares are much larger
       const num v = ((j + .5) / 12 - 1) * HALFW, s = y0 + v * yv + 1.02;
@@ -75318,12 +75322,11 @@ void asciiLight(num w, int at, num hue, num t, num shown) {  // what of a line c
 const num BAYER[] = {.0625, .5625, .8125, .3125, .1875, .6875, .9375, .4375};
 const Str BOOTLOG[] = {"hinge ............ moving", "glass ............ both halves", "one side ......... confirmed", "pineapple ........ bitten", "mail ............. sorted", "tempo ............ locked", "city ............. still there"};
 void bootMake() {  // once
-  dotZ.resize(DW * DH);
-  dotL.resize(DW * DH);
-  dotH.resize(DW * DH);
-  dotS.resize(DW * DH);
+  dotZ = floats(DW * DH);
+  dotL = floats(DW * DH);
+  dotH = floats(DW * DH);
+  dotS = floats(DW * DH);
   dotI.resize(DW * DH);
-  for (int i = 0; i < DW * DH; i++) dotH[i] = dotS[i] = 0;
   floorS.resize(96 * 96);
   colF.resize(NU);
   colD.resize(NU);
