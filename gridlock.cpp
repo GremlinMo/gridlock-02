@@ -61,6 +61,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <ctime>
 #ifdef __APPLE__
 #include <xlocale.h>
@@ -74433,7 +74434,7 @@ void kind(num k0, num k1, num k2, num k3) {
 // A box in its own coordinates, for the kinds that measure distances. c0 at the top, c1 at the bottom.
 void local(num x, num y, num hx, num hy, num grow, int c0, int c1, num a) {
   if (a * gA < .003) return;
-  const num X = hx + grow, Y = hy + grow, s = tS, x0 = (x - X) * s + tX, x1 = (x + X) * s + tX, y0 = (y - Y) * s + tY, y1 = (y + Y) * s + tY, u = X * s, v = Y * s;
+  const num Xx = hx + grow, Y = hy + grow, s = tS, x0 = (x - Xx) * s + tX, x1 = (x + Xx) * s + tX, y0 = (y - Y) * s + tY, y1 = (y + Y) * s + tY, u = Xx * s, v = Y * s;
   tint(c0, a);
   vput(x0, y0, 0, -u, -v);
   vput(x1, y0, 0, u, -v);
@@ -74481,10 +74482,10 @@ void glow(num x, num y, num r, int c, num a = 1, num p = 2) {
 }
 void ln(num x0, num y0, num x1, num y1, num t, int c, num a = 1) {  // round ends
   if (a * gA < .003) return;
-  const num dx = x1 - x0, dy = y1 - y0, L = hypot(dx, dy), h = t * .5, g = h + 1, ux = L > 1e-6 ? dx / L : 1, uy = L > 1e-6 ? dy / L : 0, mx = (x0 + x1) * .5, my = (y0 + y1) * .5, X = L * .5 + g, s = tS;
+  const num dx = x1 - x0, dy = y1 - y0, L = hypot(dx, dy), h = t * .5, g = h + 1, ux = L > 1e-6 ? dx / L : 1, uy = L > 1e-6 ? dy / L : 0, mx = (x0 + x1) * .5, my = (y0 + y1) * .5, Xx = L * .5 + g, s = tS;
   kind(2, (L * .5 + h) * s, h * s, h * s);
   tint(c, a);
-  const num ax = ux * X, ay = uy * X, bx = -uy * g, by = ux * g, u = X * s, v = g * s;
+  const num ax = ux * Xx, ay = uy * Xx, bx = -uy * g, by = ux * g, u = Xx * s, v = g * s;
   const num px0 = (mx - ax - bx) * s + tX, py0 = (my - ay - by) * s + tY, px1 = (mx + ax - bx) * s + tX, py1 = (my + ay - by) * s + tY, px2 = (mx + ax + bx) * s + tX, py2 = (my + ay + by) * s + tY, px3 = (mx - ax + bx) * s + tX, py3 = (my - ay + by) * s + tY;
   vput(px0, py0, 0, -u, -v);
   vput(px1, py1, 0, u, -v);
@@ -74663,11 +74664,11 @@ num txt(const Str &s, num x, num y, num size, num weight, int c, int align = -1,
   kind(1, SPREAD * z, weight * .005 * z, soft * tS);
   tint(c, a);
   const num base = (y + size * .35) * tS + tY, h = weight * .005 + .03 + soft / size, l = fmin(GX * 1.0 / EM - .01, h), up = .80 + fmin(.08, h), dn = .20 + fmin(.10, h);
-  num X = x * tS + tX;
+  num Xx = x * tS + tX;
   for (int i = 0; i < len(s); i++) {
     const GlyphAt &g = glyphs[glyphOf(ord(s, i))];
     if (g.w > 0) {
-      const num r = fmin((CELL - GX - 1) * 1.0 / EM, g.adv + l), x0 = X - l * z, x1 = X + r * z, y0 = base - up * z, y1 = base + dn * z;
+      const num r = fmin((CELL - GX - 1) * 1.0 / EM, g.adv + l), x0 = Xx - l * z, x1 = Xx + r * z, y0 = base - up * z, y1 = base + dn * z;
       if (x1 > 0 && x0 < 720 && y1 > 0 && y0 < 840) {
         const num u0 = (g.x + GX - l * EM) / AW, u1 = (g.x + GX + r * EM) / AW, v0 = (g.y + GY - up * EM) / ATLAS.h, v1 = (g.y + GY + dn * EM) / ATLAS.h;
         vput(x0, y0, 0, u0, v0);
@@ -74678,7 +74679,7 @@ num txt(const Str &s, num x, num y, num size, num weight, int c, int align = -1,
         vput(x0, y1, 0, u0, v1);
       }
     }
-    X += (g.adv + track) * z;
+    Xx += (g.adv + track) * z;
   }
   return w;
 }
@@ -74687,11 +74688,11 @@ void txtTurned(const Str &s, num x, num y, num size, num weight, int c, num turn
   const num z = size * tS, cs = cos(turn), sn = sin(turn), cx = x * tS + tX, cy = y * tS + tY;
   kind(1, SPREAD * z, weight * .005 * z, soft * tS);
   tint(c, a);
-  num X = -tw(s, z) * .5;
+  num Xx = -tw(s, z) * .5;
   for (int i = 0; i < len(s); i++) {
     const GlyphAt &g = glyphs[glyphOf(ord(s, i))];
     if (g.w > 0) {
-      const num l = .11, r = g.adv + .11, x0 = X - l * z, x1 = X + r * z, y0 = -.52 * z, y1 = .61 * z, u0 = (g.x + GX - l * EM) / AW, u1 = (g.x + GX + r * EM) / AW, v0 = (g.y + GY - .87 * EM) / ATLAS.h, v1 = (g.y + GY + .26 * EM) / ATLAS.h;
+      const num l = .11, r = g.adv + .11, x0 = Xx - l * z, x1 = Xx + r * z, y0 = -.52 * z, y1 = .61 * z, u0 = (g.x + GX - l * EM) / AW, u1 = (g.x + GX + r * EM) / AW, v0 = (g.y + GY - .87 * EM) / ATLAS.h, v1 = (g.y + GY + .26 * EM) / ATLAS.h;
       vput(cx + x0 * cs - y0 * sn, cy + x0 * sn + y0 * cs, 0, u0, v0);
       vput(cx + x1 * cs - y0 * sn, cy + x1 * sn + y0 * cs, 0, u1, v0);
       vput(cx + x1 * cs - y1 * sn, cy + x1 * sn + y1 * cs, 0, u1, v1);
@@ -74699,7 +74700,7 @@ void txtTurned(const Str &s, num x, num y, num size, num weight, int c, num turn
       vput(cx + x1 * cs - y1 * sn, cy + x1 * sn + y1 * cs, 0, u1, v1);
       vput(cx + x0 * cs - y1 * sn, cy + x0 * sn + y1 * cs, 0, u0, v1);
     }
-    X += g.adv * z;
+    Xx += g.adv * z;
   }
 }
 Str fitTxt(const Str &s, num size, num room) {  // cut short with an ellipsis
@@ -74850,6 +74851,11 @@ void block3(num x, num z, num yaw, num l, num w, num y0, num y1, int c, num tape
   face(tx[0], y1, tz[0], tx[1], y1, tz[1], tx[2], y1, tz[2], tx[3], y1, tz[3]);
 }
 void flat3(num x0, num z0, num x1, num z1, num y) { face(x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1, x1 - x0, z1 - z0); }
+void ground3(num x0, num z0, num x1, num z1, num y) {  // like flat3, but its texture stays put when the piece moves with the camera
+  if (x1 <= x0 || z1 <= z0) return;
+  tri3(x0, y, z0, x1, y, z0, x1, y, z1, x0, z0, x1, z0, x1, z1);
+  tri3(x0, y, z0, x1, y, z1, x0, y, z1, x0, z0, x1, z1, x0, z1);
+}
 void disc3(num x, num y, num z, num r, int n, num ratio = 1, num yaw = 0) {  // on the ground
   const num cs = cos(yaw), sn = sin(yaw);
   for (int i = 0; i < n; i++) {
@@ -75046,6 +75052,8 @@ void scrollBar(const Scroll &s, num x, num y, num h, num total) {
 }
 // A keyboard for the finger. Letters go where typed ones go.
 int kbMode = 0;
+Str padTyped;  // from the glass; read with the next frame, like any other key
+Vec<int> padPressed;
 void keyboard(num y) {
   const Str rows[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890", "@#$%&*()-", "!?'\":;/"};
   rr(0, y, 720, 260, 0, 0x17151f, .97);
@@ -75063,7 +75071,7 @@ void keyboard(num y) {
       rr(x, ky, kw - 6, 52, 9, d ? PINE : 0x3a3745);
       txt(c, x + kw * .5 - 3, ky + 25, 23, 9.5, d ? INK : PAPER, 0);
       if (tap(x, ky, kw - 6, 52)) {
-        typed += c;
+        padTyped += c;
         blip(BL_KEY);
         if (kbMode == 1) kbMode = 0;
       }
@@ -75071,13 +75079,13 @@ void keyboard(num y) {
   }
   const num b = y + 130;
   if (button(12, b, 100, 52, kbMode == 1 ? "SHIFT" : "Shift", kbMode == 1 ? PINE : 0x2a2833, kbMode == 1 ? INK : PAPER, 15, 9)) kbMode = kbMode == 1 ? 0 : 1;
-  if (button(608, b, 100, 52, "\222", 0x2a2833, PAPER, 24, 9)) pressed.push_back(KEY_BKSP);
+  if (button(608, b, 100, 52, "\222", 0x2a2833, PAPER, 24, 9)) padPressed.push_back(KEY_BKSP);
   const num l = y + 194;
   if (button(12, l, 100, 52, kbMode == 2 ? "abc" : "123", 0x2a2833, PAPER, 16, 9)) kbMode = kbMode == 2 ? 0 : 2;
-  if (button(118, l, 60, 52, ",", 0x3a3745, PAPER, 22, 9)) typed += ",";
-  if (button(184, l, 352, 52, "space", 0x3a3745, PAPER, 16, 9)) typed += " ";
-  if (button(542, l, 60, 52, ".", 0x3a3745, PAPER, 22, 9)) typed += ".";
-  if (button(608, l, 100, 52, "return", PINE, INK, 16, 9)) pressed.push_back(KEY_ENTER);
+  if (button(118, l, 60, 52, ",", 0x3a3745, PAPER, 22, 9)) padTyped += ",";
+  if (button(184, l, 352, 52, "space", 0x3a3745, PAPER, 16, 9)) padTyped += " ";
+  if (button(542, l, 60, 52, ".", 0x3a3745, PAPER, 22, 9)) padTyped += ".";
+  if (button(608, l, 100, 52, "return", PINE, INK, 16, 9)) padPressed.push_back(KEY_ENTER);
 }
 
 // ---- time ------------------------------------------------------------------
@@ -75158,18 +75166,19 @@ bool inkAt(const Str &s, num u, num v, num w) {  // is there a letter here? u in
   return false;
 }
 void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
-  const num yaw = t * .85, pit = .50 + .10 * sin(t * .7), ca = cos(yaw), sa = sin(yaw), cb = cos(pit), sb = sin(pit);
+  // The half turn is not spread evenly: most of the band stands up and the twist is one clear fold that travels across the front.
+  const num yaw = t * 1.15, pit = .46 + .12 * sin(t * .9), fold = PI * .5 - yaw + 1.35 - t * .80, h0 = 1.22 + .16 * sin(t * 1.3), ca = cos(yaw), sa = sin(yaw), cb = cos(pit), sb = sin(pit);
   const Str words = "OMINOUS INDUSTRIES \204 ";
-  const num W = tw(words, 1), la = t * 1.1, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
+  const num W = tw(words, 1), la = t * 2.0, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
   const num ll = sqrt(lx * lx + ly * ly + lz * lz);
   const int NU = 880, NV = 84;
   for (int i = 0; i < NU; i++) {
-    const num u = TAU * i / NU, cu = cos(u), su = sin(u), h = u * .5 + t * .35, ch = cos(h), sh = sin(h);
+    const num u = TAU * i / NU, cu = cos(u), su = sin(u), f = fmod((u - fold) / TAU + 40.5, 1), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), hd = .5 * (.22 + .78 * 6 * q0 * (1 - q0) / .46), ch = cos(h), sh = sin(h);
     for (int j = 0; j < NV; j++) {
-      const num v = ((j + .5) / NV * 2 - 1) * .40, r = 1 + v * ch;
+      const num v = ((j + .5) / NV * 2 - 1) * .38, r = 1 + v * ch;
       const num x = r * cu, y = v * sh, z = r * su;
       // tangents along and across, then the normal
-      const num ax = -r * su - v * .5 * sh * cu, ay = v * .5 * ch, az = r * cu - v * .5 * sh * su, bx = ch * cu, by = sh, bz = ch * su;
+      const num ax = -r * su - v * hd * sh * cu, ay = v * hd * ch, az = r * cu - v * hd * sh * su, bx = ch * cu, by = sh, bz = ch * su;
       num nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
       const num nl = 1 / sqrt(nx * nx + ny * ny + nz * nz);
       nx *= nl;
@@ -75191,13 +75200,14 @@ void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
       const num sg = mz2 < 0 ? -1 : 1;
       num l = (mx * lx + my2 * ly + mz2 * lz) * sg / ll;
       const num hv = (mx * lx / ll + my2 * ly / ll + mz2 * (lz / ll + 1)) * sg, hn = sqrt((lx * lx + ly * ly) / ll / ll + (lz / ll + 1) * (lz / ll + 1)), sp = pow(fmax(0, hv / hn), 34);
-      const num rim = pow(1 - fabs(mz2), 3) * .30, e = fabs(v) / .40;
-      num b = .13 + .62 * fmax(0, l) + rim + (e > .93 ? .35 : 0);
-      const num w = fmod(u / TAU * W * 2 + t * 1.2, W);
-      const bool letter = e < .60 && inkAt(words, w, v / .24 * .5 + .5, .075);
+      const num rim = pow(1 - fabs(mz2), 3) * .30, e = fabs(v) / .38;
+      num b = .10 + .70 * fmax(0, l) + rim + (e > .92 ? .42 : 0);
+      // One side: a second lap comes back on what looked like the other face. Colours and words need two laps to close.
+      const num lap = f + (sg < 0 ? 1 : 0), w = fmod(lap * W * 1.5 + t * 1.2, W);
+      const bool letter = e < .60 && inkAt(words, w, -v * sg / .23 * .5 + .5, .075);
       if (letter) b = b * .22;
       dotL[q] = (b + sp * .9) * bright;
-      dotH[q] = u / TAU + t * .10;
+      dotH[q] = lap * .5 + t * .12;
       dotS[q] = letter ? .3 : clamp(1 - sp * 1.2, .05, 1);
     }
   }
@@ -75245,7 +75255,7 @@ void bootDraw() {
   rr(0, 0, 720, 840, 0, 0x05050a);
   glow(360, 330, 460, 0x3a1d6e, .34 * in_);
   glow(360, 330, 250, 0x0f6b6b, .30 * in_);
-  moebius(t * 1.35 + 1.1, 66 * (.35 + .65 * in_) * (1 + out * 2.2), 120, 98, in_);
+  moebius(t * 1.25, 70 * (.35 + .65 * in_) * (1 + out * 2.2), 120, 98, in_);
   // floor
   for (int py = 146; py < 206; py++)
     for (int px = 0; px < DW; px++) {
@@ -75340,12 +75350,12 @@ void iconArt(int app, num x, num y, num s) {
     const num bx[] = {46, 66, 27, 46}, by[] = {32, 43, 43, 54}, hh[] = {25, 17, 30, 9}, bw = 14;
     const int bc[] = {0x7a5cff, 0xff7a4a, 0x35c9c2, 0xe8467c};
     for (int i = 0; i < 3; i++) {
-      const num X = bx[i], Y = by[i] + 4, h = hh[i];
-      quad(X - bw, Y - h, X, Y + 7.7 - h, X, Y + 7.7, X - bw, Y, lit(bc[i], .92));
-      quad(X, Y + 7.7 - h, X + bw, Y - h, X + bw, Y, X, Y + 7.7, lit(bc[i], .58));
-      quad(X - bw, Y - h, X, Y - 7.7 - h, X + bw, Y - h, X, Y + 7.7 - h, lit(bc[i], 1.25));
+      const num Xx = bx[i], Y = by[i] + 4, h = hh[i];
+      quad(Xx - bw, Y - h, Xx, Y + 7.7 - h, Xx, Y + 7.7, Xx - bw, Y, lit(bc[i], .92));
+      quad(Xx, Y + 7.7 - h, Xx + bw, Y - h, Xx + bw, Y, Xx, Y + 7.7, lit(bc[i], .58));
+      quad(Xx - bw, Y - h, Xx, Y - 7.7 - h, Xx + bw, Y - h, Xx, Y + 7.7 - h, lit(bc[i], 1.25));
       for (int k = 0; k < idiv(int(h), 7); k++)
-        for (int j = 0; j < 2; j++) quad(X - bw + 2.5 + j * 6, Y - h + 5 + k * 7 + j * 3.3, X - bw + 6 + j * 6, Y - h + 7 + k * 7 + j * 3.3, X - bw + 6 + j * 6, Y - h + 10 + k * 7 + j * 3.3, X - bw + 2.5 + j * 6, Y - h + 8 + k * 7 + j * 3.3, 0xffe6a0, .9);
+        for (int j = 0; j < 2; j++) quad(Xx - bw + 2.5 + j * 6, Y - h + 5 + k * 7 + j * 3.3, Xx - bw + 6 + j * 6, Y - h + 7 + k * 7 + j * 3.3, Xx - bw + 6 + j * 6, Y - h + 10 + k * 7 + j * 3.3, Xx - bw + 2.5 + j * 6, Y - h + 8 + k * 7 + j * 3.3, 0xffe6a0, .9);
     }
     ln(52, 68, 62, 62.5, 11, 0x15121a, .6);
     ln(50, 65, 61, 59, 11, PINE);
@@ -75816,7 +75826,7 @@ void sysTick(num dt) {
   }
   if (!S.ready) return;
   if (hasKey(KEY_HOME)) goHome();
-  if (hasKey(KEY_TAB) && S.app >= 0) S.drawerOn = !S.drawerOn;
+  if (!focusText && S.app >= 0 && hasKey(KEY_TAB)) S.drawerOn = !S.drawerOn;
   const bool back = hasKey(KEY_BACK);
   if (back) {
     if (S.drawerOn) S.drawerOn = false;
@@ -75888,8 +75898,10 @@ void sysDraw() {
   if (S.app >= 0 && hasKey(KEY_BACK)) goHome();
   if (S.act >= 0) openApp(S.act);
   if (S.act == -2) goHome();
-  pressed.clear();
-  typed = "";
+  pressed = cp(padPressed);
+  typed = padTyped;
+  padPressed.clear();
+  padTyped = "";
   wheelY = 0;
   frameEnd();
 }
@@ -75913,7 +75925,7 @@ struct CarDef {
   num l = 0, w = 0, h = 0, acc = 0, top = 0, grip = 0, hp = 0;
 };
 const CarDef CARS[] = {{"Cab", 4.7, 1.9, 1.5, 13, 27, 5.2, 100}, {"Senator", 5.0, 1.95, 1.45, 12, 26, 4.8, 110}, {"Vesper GT", 4.3, 1.9, 1.2, 20, 38, 6.4, 90}, {"Box van", 5.6, 2.2, 2.6, 9, 22, 4.4, 160}, {"Pickup", 5.0, 2.0, 1.6, 12, 26, 4.2, 130}, {"Patrol", 4.8, 1.95, 1.5, 17, 33, 5.8, 130}, {"Limousine", 7.4, 2.0, 1.45, 14, 29, 5.0, 260}};
-const int PAINT[] = {0xc9c5bb, 0x323767, 0x24486e, 0x3c5a44, 0xd9d3c4, 0x2b2b33, 0x8a5a34, 0x5b6470, 0x71389e, 0x2f7f86};
+const int PAINT[] = {0xc9c5bb, 0x3a3a8c, 0x24486e, 0x3c5a44, 0xd9d3c4, 0x2b2b33, 0x8a5a34, 0x5b6470, 0x7a4f9c, 0x2f7f86};
 enum { CS_AI = 0, CS_PARKED, CS_HERO, CS_COP, CS_LOTT, CS_WRECK };
 struct Car {
   num x = 0, z = 0, yaw = 0, vx = 0, vz = 0, spin = 0, hp = 100, tx = 0, tz = 0, wait = 0, stuck = 0, fire = 0, horn = 0, loose = 0, back = 0;
@@ -76150,7 +76162,7 @@ int addCar(int kindOf, num x, num z, num yaw, int st) {
   c.hp = CARS[kindOf].hp;
   c.id = M.nextId;
   M.nextId++;
-  c.c = kindOf == 0 ? 0xf7b51c : kindOf == 2 ? (rnd() < .5 ? 0xe4b827 : 0x1f7f8f) : kindOf == 5 ? 0xe9ebf0 : kindOf == 6 ? 0xf4f0e4 : PAINT[int(rnd() * 10)];
+  c.c = kindOf == 0 ? 0xf7b51c : kindOf == 2 ? (rnd() < .5 ? 0xd99a1e : 0x1f7f8f) : kindOf == 5 ? 0xe9ebf0 : kindOf == 6 ? 0xf4f0e4 : PAINT[int(rnd() * 10)];
   cars.push_back(c);
   return len(cars) - 1;
 }
@@ -76223,7 +76235,7 @@ void placePed(Ped &p, num near_, num far_) {
 }
 // Pushes a circle out of the buildings and off the edge of the island. Returns how hard it was stopped (0 not at all); sets hitNX, hitNZ.
 num hitNX = 0, hitNZ = 0, outX = 0, outZ = 0;
-bool pushOut(num x, num z, num r, bool sink) {
+bool pushOut(num x, num z, num r) {
   bool hit = false;
   hitNX = hitNZ = 0;
   const int i = int(floor(x / PX)), j = int(floor(z / PZ));
@@ -76313,7 +76325,7 @@ void drive(Car &c, num thr, num steer, bool hand, num dt, num boost = 1) {
   num hard = 0;
   for (int e = -1; e <= 1; e += 2) {
     const num px = c.x + cos(c.yaw) * L * e, pz = c.z + sin(c.yaw) * L * e;
-    if (!pushOut(px, pz, d.w * .52, false)) continue;
+    if (!pushOut(px, pz, d.w * .52)) continue;
     c.x += outX - px;
     c.z += outZ - pz;
     const num vn = c.vx * hitNX + c.vz * hitNZ;
@@ -76359,7 +76371,7 @@ void leaveCar() {
     const num a = c.yaw + (k == 0 ? -1.57 : k == 1 ? 1.57 : k == 2 ? 3.14 : 0), r = k < 2 ? 1.9 : 3.6, x = c.x + cos(a) * r, z = c.z + sin(a) * r;
     M.x = x;
     M.z = z;
-    if (!pushOut(x, z, .4, false)) break;
+    if (!pushOut(x, z, .4)) break;
     M.x = outX;
     M.z = outZ;
   }
@@ -76450,7 +76462,7 @@ void startJob(int n) {
     addGate(3, 3, 30, 0);
   } else if (n == 3) {
     const int k = addCar(2, 6 * PX + 34, 2 * PZ - LANE, 3.14159, CS_PARKED);
-    cars[k].c = 0x8a2a5a;
+    cars[k].c = 0x6a3fb0;
     M.special = cars[k].id;
     addGate(5, 1, 0, 0);
     addGate(1, 1, 0, 0);
@@ -76773,7 +76785,7 @@ void tickPeds(num dt) {
       }
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      if (pushOut(p.x, p.z, .4, false)) {
+      if (pushOut(p.x, p.z, .4)) {
         p.x = outX;
         p.z = outZ;
       }
@@ -76790,7 +76802,7 @@ void tickPeds(num dt) {
       p.ph += dt * 15;
       p.x += cos(p.yaw) * p.sp * dt;
       p.z += sin(p.yaw) * p.sp * dt;
-      if (pushOut(p.x, p.z, .4, false)) {
+      if (pushOut(p.x, p.z, .4)) {
         p.x = outX;
         p.z = outZ;
         p.yaw += 1.9;
@@ -76955,7 +76967,7 @@ void miniTick(num dt) {
     M.x += cos(M.yaw) * M.sp * dt;
     M.z += sin(M.yaw) * M.sp * dt;
     M.ph += M.sp * dt * 2.5;
-    if (pushOut(M.x, M.z, .45, false)) {
+    if (pushOut(M.x, M.z, .45)) {
       M.x = outX;
       M.z = outZ;
     }
@@ -77006,7 +77018,7 @@ void miniTick(num dt) {
       c.vx *= .5;
       c.vz *= .5;
     }
-    if (c.t < 1.2 && pushOut(c.x, c.z, .3, false)) {
+    if (c.t < 1.2 && pushOut(c.x, c.z, .3)) {
       c.vx *= -.3;
       c.vz *= -.3;
       c.x = outX;
@@ -77167,8 +77179,8 @@ void drawCarAt(num x, num z, num yaw, int k, int c, num night, bool siren, num y
   }
   if (k == 2) block3(x - ch * l * .43, z - sh * l * .43, yaw, .3, w * .86, b1 + .16, b1 + .26, lit(c, .8));
   for (int s = -1; s <= 1; s += 2) {
-    block3(x + ch * l * .485 - sh * w * .32 * s, z + sh * l * .485 + ch * w * .32 * s, yaw, .16, .42, y + .56, y + .76, 0xfff4d0);
-    block3(x - ch * l * .485 - sh * w * .33 * s, z - sh * l * .485 + ch * w * .33 * s, yaw, .16, .40, y + .56, y + .76, 0xe02a1a);
+    block3(x + ch * l * .485 - sh * w * .32 * s, z + sh * l * .485 + ch * w * .32 * s, yaw, .16, .42, y + .56, y + .76, mix(0xe4dcc0, WHITE, night));
+    block3(x - ch * l * .485 - sh * w * .33 * s, z - sh * l * .485 + ch * w * .33 * s, yaw, .16, .40, y + .56, y + .76, mix(0xb8241a, 0xff3a26, night));
   }
 }
 void drawPerson(num x, num y, num z, num yaw, num ph, num sp, int top, int leg, int skin, bool down, int hat = -1) {
@@ -77199,14 +77211,16 @@ void miniGround(num night) {
   tint(mix(0x2c7f96, 0x17405e, night), 1);
   DC = 0xffffff;
   DA = 1;
-  flat3(M.camX - 130, M.camZ - 130, M.camX + 130, M.camZ + 130, -3.4);
+  // only what is near: a corner past the far plane would tilt the depth of the whole sheet
+  const num gx0 = fmax(ISLE_X0, M.camX - 150), gz0 = fmax(ISLE_Z0, M.camZ - 150), gx1 = fmin(ISLE_X1, M.camX + 150), gz1 = fmin(ISLE_Z1, M.camZ + 150);
+  ground3(M.camX - 150, M.camZ - 150, M.camX + 150, M.camZ + 150, -3.4);
   plain(lit(0x8d7a66, .72));
-  face(ISLE_X1, -5, ISLE_Z0, ISLE_X1, -5, ISLE_Z1, ISLE_X1, 0, ISLE_Z1, ISLE_X1, 0, ISLE_Z0);
+  if (gx1 >= ISLE_X1) face(ISLE_X1, -5, gz0, ISLE_X1, -5, gz1, ISLE_X1, 0, gz1, ISLE_X1, 0, gz0);
   plain(lit(0x8d7a66, .95));
-  face(ISLE_X0, -5, ISLE_Z1, ISLE_X1, -5, ISLE_Z1, ISLE_X1, 0, ISLE_Z1, ISLE_X0, 0, ISLE_Z1);
+  if (gz1 >= ISLE_Z1) face(gx0, -5, ISLE_Z1, gx1, -5, ISLE_Z1, gx1, 0, ISLE_Z1, gx0, 0, ISLE_Z1);
   kind(12, 0, 0, 0);
   tint(0x4c4954, 1);
-  flat3(ISLE_X0, ISLE_Z0, ISLE_X1, ISLE_Z1, 0);
+  ground3(gx0, gz0, gx1, gz1, 0);
   const int i0 = int(clamp(floor(M.camX / PX) - 2, 0, NX)), i1 = int(clamp(floor(M.camX / PX) + 3, 0, NX)), j0 = int(clamp(floor(M.camZ / PZ) - 2, 0, NZ)), j1 = int(clamp(floor(M.camZ / PZ) + 3, 0, NZ));
   // markings
   for (int i = i0; i <= i1; i++)
@@ -77481,7 +77495,7 @@ void ringAt(num x, num z, num r, int c, num t) {  // a mark on the ground with a
 }
 num mapU(num x) { return 590 + (x - ISLE_X0) / (ISLE_X1 - ISLE_X0) * 114; }
 num mapV(num z) { return 58 + (z - ISLE_Z0) / (ISLE_Z1 - ISLE_Z0) * 74; }
-void miniHud(num night) {
+void miniHud() {
   // where: a small map
   rr(582, 50, 130, 90, 12, 0x100e16, .78);
   for (int j = 0; j < NZ; j++)
@@ -77629,7 +77643,7 @@ void miniDraw() {
   camF = M.zoom;
   camCX = 360 + sin(M.t * 61) * M.shake * 7;
   camCY = 420 + cos(M.t * 53) * M.shake * 7;
-  camFar = 1024;
+  camFar = 1024;  // the far corners of the sea have to fit, or its depth would tilt
   look(v3(M.camX + 100, 118, M.camZ + 100), v3(M.camX, 0, M.camZ), v3(0, 1, 0));
   depthMode(true, true);
   miniGround(night);
@@ -77725,7 +77739,7 @@ void miniDraw() {
   if (M.hurtT > .3) edge(0, 0, 720, 840, 0, 26, STOP, (M.hurtT - .3) * .9);
   if (M.fade > 0) rr(0, 0, 720, 840, 0, BLACK, M.fade);
   grad(0, 0, 720, 150, 0, BLACK, BLACK, .10);
-  miniHud(night);
+  miniHud();
   miniTouch();
 }
 bool miniGive(Item &it) {
@@ -77913,9 +77927,7 @@ void snakeStep() {
   }
   front(body, p);
   front(bodyN, n);
-  bool ate = false;
   if (same3(p, N.food)) {
-    ate = true;
     N.combo = N.since < 6 ? imin(9, N.combo + 1) : 1;
     N.score += N.combo;
     N.grow += 2;
@@ -77933,7 +77945,6 @@ void snakeStep() {
     N.grow += 1;
     N.goldT = 0;
     N.pop = 1;
-    ate = true;
     blip(BL_BITE);
     say("A whole one: +10");
   }
@@ -80412,7 +80423,7 @@ void wallsDraw() {
   txt("Grown by the phone, never the same twice", 34, 116, 15, 10, PAPER, -1, .75);
   const num was = tS, wx = tX, wy = tY;
   for (int i = 0; i < 6; i++) {
-    const num x = 34 + (i % 3) * 222, y = 140 + idiv(i, 3) * 232, w = 208, h = 176, s = h / 840;
+    const num x = 34 + (i % 3) * 222, y = 140 + idiv(i, 3) * 232, w = 208, h = 176;
     const bool on = S.wall == i;
     shade(x, y + 6, w, h, 18, 14, BLACK, .5);
     tX = wx + (x + w * .5 - 360 * w / 720.0) * was;
@@ -80616,9 +80627,7 @@ Str sysSave() {
   }
   o += " " + str(len(strip));
   for (const Item &it : strip) o += " " + itemText(it);
-  int n = 0;
-  for (const Letter &l : letters)
-    if (n < 60) n++;
+  const int n = imin(60, len(letters));
   o += " " + str(n);
   for (int i = 0; i < n; i++) {
     const Letter &l = letters[i];
@@ -80721,6 +80730,17 @@ void sysOpen(const Str &id) {
     if (APP_ID[i] == id) openApp(i);
 }
 void sysPointer(int phase, num x, num y) {
+  if (phase == 3) {  // the window lost the focus, or the phone was taken away: nothing half done may land later
+    P.down = P.hit = P.up = P.drag = false;
+    events.clear();
+    pressed.clear();
+    padPressed.clear();
+    typed = "";
+    padTyped = "";
+    wheelY = 0;
+    for (int i = 0; i < 16; i++) keyOn[i] = false;
+    return;
+  }
   Ev e;
   e.phase = phase;
   e.x = x;
@@ -81480,6 +81500,7 @@ struct Gallery {
   // uncompressed 24-bit export so the image opens in the OS without a codec or library.
   struct Picture {
     Shot info;
+    bool exported = false, unreadable = false;
     int w = 0, h = 0;
     Str file;
     Vec<uint8_t> rgb;
@@ -81520,12 +81541,13 @@ struct Gallery {
       }
       return Saves::write(dir, file.c_str(), data);
     }
-    static Str read(const Str &path, long limit) {
+    static Str read(const Str &path, long limit, bool *missing = nullptr) {
 #ifdef _WIN32
       FILE *f = _wfopen(plat::utf16(path.c_str()).c_str(), L"rb");
 #else
       FILE *f = fopen(path.c_str(), "rb");
 #endif
+      if (missing) *missing = !f && errno == ENOENT;
       Str s;
       if (f) {
         long n;
@@ -81541,7 +81563,9 @@ struct Gallery {
       // Only accept our own bounded format, even after files have been replaced on disk.
       if (file.size() > 64 || file.compare(0, 6, "IFONE-") || file.size() < 12 ||
           file.compare(file.size() - 4, 4, ".bmp") || file.substr(6, file.size()-10).find_first_not_of("0123456789-") != Str::npos) return false;
-      Str buf = read(dir + "/" + file, 54 + 2560 * 2560 * 3);
+      bool missing = false;
+      Str buf = read(dir + "/" + file, 54 + 2560 * 2560 * 3, &missing);
+      unreadable = buf.empty() && !missing;
       if (buf.size() < 54) return false;
       auto get = [&](int off) {
         const auto *p = (const uint8_t *)buf.data() + off;
@@ -81564,6 +81588,7 @@ struct Gallery {
   Str root, album, last, error;
   Str names[PHOTOS], caption[PHOTOS], date[PHOTOS];
   GLuint photo[PHOTOS] = {};
+  bool keepName[PHOTOS] = {};
   int request = -1;
   bool pending = false;
   Shot result;
@@ -81573,9 +81598,10 @@ struct Gallery {
   template<class T> static bool ready(const std::future<T> &job) {
     return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
   }
-  void start(OS &os) {
-    if (saves.off || saves.dir.empty()) { error = "No save folder. Photos last until exit."; return; }
-    root = saves.dir;
+  void start(OS &os, const Str &dir) {
+    if (dir.empty()) { error = "No save folder. Photos last until exit."; return; }
+    root = dir;
+    error.clear();
     album = root + "/IFONE Photos";
 #ifdef _WIN32
     _wmkdir(plat::utf16(root.c_str()).c_str());
@@ -81587,8 +81613,19 @@ struct Gallery {
     if (::access(album.c_str(), W_OK | X_OK))
 #endif
       error = "Photo folder is read-only. Photos last until exit.";
-    Str data = Picture::read(root + "/ifone.txt", 1024 * 1024);
-    if (data.compare(0, 8, "IFONE 1\n")) return;
+    bool missing = false;
+    Str data = Picture::read(root + "/ifone.txt", 1024 * 1024, &missing);
+    if (missing) return;
+    // Do not replace an unreadable or unsupported phone index with a fresh empty album.
+    const size_t end = data.find('\n', 8);
+    if (data.compare(0, 15, "IFONE 1\nIFONE1 ") || end == Str::npos || end < 19 ||
+        data.compare(end - 4, 4, " END") || data.back() != '\n' ||
+        std::count(data.begin(), data.end(), '\n') != 2 + 3 * PHOTOS) {
+      root.clear();
+      album.clear();
+      error = "Existing IFONE index unavailable. Saving disabled this session.";
+      return;
+    }
     size_t i = 8;
     auto line = [&]() -> Str {
       size_t e = data.find('\n', i);
@@ -81606,6 +81643,7 @@ struct Gallery {
     if (slot < 0 || slot >= PHOTOS) return;
     if (photo[slot]) glDeleteTextures(1, &photo[slot]);
     photo[slot] = 0;
+    if (keepName[slot]) return;  // a temporary replacement must not orphan the previous file
     names[slot].clear(); date[slot].clear(); caption[slot].clear();
   }
   void install(Picture &p) {
@@ -81616,7 +81654,17 @@ struct Gallery {
     photo[slot] = makeTex(p.w, p.h, GL_RGB8, GL_RGB, GL_UNSIGNED_BYTE, p.rgb.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   }
-  void capture(const Target &road) {
+  Str manifest(OS &os, const Picture *add = nullptr) const {
+    Str data = "IFONE 1\n" + os.save() + "\n";
+    for (int j = 0; j < PHOTOS; j++) {
+      if (add && add->info.slot == j)
+        data += add->file + "\n" + add->info.where + "\n" + add->info.when + "\n";
+      else
+        data += names[j] + "\n" + caption[j] + "\n" + date[j] + "\n";
+    }
+    return data;
+  }
+  void capture(const Target &road, OS &os) {
     if (request < 0 || writer.valid() || pending) return;
     Picture p;
     const int slot = p.info.slot = request;
@@ -81644,9 +81692,15 @@ struct Gallery {
     p.info.when = fmt("%04d-%02d-%02d %02d:%02d", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min);
     long long id = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     p.file = fmt("IFONE-%lld-%02d.bmp", id, slot);
-    writer = std::async(std::launch::async, [p = std::move(p), dir = album]() mutable {
+    // The file and the album entry must both succeed before the OS can show "Saved".
+    // Take the OS snapshot here, then serialize index writes on the worker, never the GL thread.
+    last = manifest(os, &p);
+    writer = std::async(std::launch::async, [p = std::move(p), dir = album, base = root,
+                         data = last, prior = std::move(settings)]() mutable {
       p.sample();
-      p.info.saved = p.write(dir);
+      p.exported = p.write(dir);
+      if (prior.valid()) prior.wait();
+      p.info.saved = p.exported && data.size() <= 1024 * 1024 && Saves::write(base, "ifone.txt", data);
       return std::move(p);
     });
   }
@@ -81655,8 +81709,11 @@ struct Gallery {
     Picture p = writer.get();
     result = p.info;
     pending = true;
-    if (!result.saved) error = "Could not write photo. In memory until exit.";
-    else {
+    if (!result.saved) {
+      last.clear();
+      error = p.exported ? "BMP exported, but the album entry could not be saved." : "Could not write photo. In memory until exit.";
+    } else {
+      keepName[result.slot] = false;
       names[result.slot] = p.file;
       caption[result.slot] = result.where;
       date[result.slot] = result.when;
@@ -81670,6 +81727,7 @@ struct Gallery {
       const int j = p.info.slot;
       if (p.file == names[j] && !photo[j]) {
         if (p.info.ok) { install(p); os.restore(p.info); }
+        else if (p.unreadable) keepName[j] = true;  // retry on restart unless a new picture is saved
         else names[j].clear();
       }
     }
@@ -81683,17 +81741,20 @@ struct Gallery {
     }
   }
   void keep(OS &os, bool quit = false) {
-    if (root.empty()) return;
+    if (root.empty() || writer.valid()) return;
     if (settings.valid()) {
       if (!quit && !ready(settings)) return;
       if (!settings.get()) last.clear();
     }
-    Str data = "IFONE 1\n" + os.save() + "\n";
-    for (int j = 0; j < PHOTOS; j++) data += names[j] + "\n" + caption[j] + "\n" + date[j] + "\n";
+    Str data = manifest(os);
     if (data == last || data.size() > 1024 * 1024) return;
     last = data;
-    if (quit) Saves::write(root,"ifone.txt", data);
-    else settings = std::async(std::launch::async, [dir = root, data = std::move(data)] {return Saves::write(dir,"ifone.txt", data);});
+    if (quit) {
+      if (!Saves::write(root, "ifone.txt", data)) {
+        last.clear();
+        fprintf(stderr, "IFONE: failed to update ifone.txt at shutdown. The previous index is intact.\n");
+      }
+    } else settings = std::async(std::launch::async, [dir = root, data = std::move(data)] {return Saves::write(dir,"ifone.txt", data);});
   }
 };
 struct Shell : Host {
@@ -81746,6 +81807,8 @@ struct Shell : Host {
     c.date = dayLabel;
     c.h24 = h24;
   }
+  // Camera.freeSlot() can only see photos the async loader has already handed to the OS.
+  int camState() override { return gallery.loader.valid() || gallery.restoreAt < PHOTOS ? 0 : 1; }
   num camAspect() override { return aspect; }
   void camOpen(bool on) override {
     camera = on;
@@ -81955,7 +82018,7 @@ struct Shell : Host {
     }
   }
   void release() {
-    if (pressed) os.pointer(3, cursor.x, cursor.y);
+    os.pointer(3, cursor.x, cursor.y);
     for (int &k : forwarding)
       if (k) os.key(k, false), k = 0;
     pressed = false;
@@ -81973,12 +82036,18 @@ struct Shell : Host {
     }
     os.text(v);
   }
+  bool forwarded(int code) const {
+    for (int other : forwarding)
+      if (other == code) return true;
+    return false;
+  }
   void input(int c, bool d) {
     if (!started || c <= 0 || c > 260) return;
     if (c == 260) shifted = d;
     if (!d) {
-      if (forwarding[c]) os.key(forwarding[c], false);
+      const int previous = forwarding[c];
       forwarding[c] = 0;
+      if (previous && !forwarded(previous)) os.key(previous, false);
       if (repeating == c) repeating = 0;
       return;
     }
@@ -81996,7 +82065,7 @@ struct Shell : Host {
             c == 257 || (game && c == 'w') ? KEY_UP : c == 259 || (game && c == 's') ? KEY_DOWN :
             c == 32 ? KEY_A : c == 260 && !text ? KEY_B : 0;
     if (k) {
-      os.key(k, true);
+      if (!forwarded(k)) os.key(k, true);  // W and Up can be held at the same time
       forwarding[c] = k;
       if (text && c == 8) repeating = c, repeatIn = .38f;
     } else if (c >= 32 && c < 127 && !game) type(c);
@@ -82007,7 +82076,7 @@ struct Shell : Host {
       if (raised && !started) {
         started = true;
         os.boot(this, 2002);
-        gallery.start(os);
+        gallery.start(os, saves.off ? Str() : saves.dir);
         audioReady.store(true, std::memory_order_release);
       }
       if (!raised) release();
@@ -82052,7 +82121,12 @@ struct Shell : Host {
         saveIn = 0;
       }
     }
-    if (owned || synth().playing() || gallery.pending) os.tick(dt);
+    // The sequencer has its own audio clock. A folded phone needs no UI ticks, even while a photo is pending.
+    if (owned) {
+      // The shutter cannot accept another press while the previous frame is being written.
+      if (gallery.writer.valid() || gallery.request >= 0) L.busy = std::max(L.busy, num(.25));
+      os.tick(dt);
+    }
     if ((owned || saveIn <= 0) && (saveIn -= dt) <= 0) gallery.keep(os), saveIn = 3.f;
   }
   bool nearEye() const { return motion >= .155f && hero.mode != PM_RAGDOLL && hero.mode != PM_ENTER; }
@@ -82092,9 +82166,11 @@ struct Shell : Host {
   void present(GLuint fb, int w, int h) {
     aspect = w / (float)h;
     gallery.pump(os);
-    gallery.capture(stage.road);
+    // The tap handler runs inside draw(). Submit it before the next event can quit the game.
+    const Frame &screen = os.draw();
+    gallery.capture(stage.road, os);
     vec2 mouse = cursorVisible > 0 || pressed ? cursor : vec2{-200,-200};
-    stage.draw(fb, t, motion, mouse, pressed ? 1.f : 0.f, os.draw(), gallery.photo);
+    stage.draw(fb, t, motion, mouse, pressed ? 1.f : 0.f, screen, gallery.photo);
   }
   void quit() {
     if (!started) return;
