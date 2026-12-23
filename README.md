@@ -2,7 +2,7 @@
   <a href="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/launch.mp4"><img width="100%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/west-46th-title.jpg" alt="GRIDLOCK ’02 — five Hondas on a rainy West 46th Street. Download the 45-second launch trailer."></a>
 </h1>
 
-**Source on this branch** · [v1.0.1-choom](https://github.com/donpimponnousacondom-afk/gridlock-02/commit/a76516c7ea1b9eaa795e2fc4e1a69b952790421b). The buttons below open [the latest tested release](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest). If it still shows v1.0.0-choom.1, the new binaries are in testing. Earlier downloads keep their original code.
+**Source on this branch** · [v1.0.1-choom](gridlock.cpp). The buttons below open [the latest tested release](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest). If it still shows v1.0.0-choom.1, the new binaries are in testing. Earlier downloads keep their original code.
 
 <p align="center">
   <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/tap-linux.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/get-linux.png" alt="Download for Linux x86-64 (tar.gz)"></picture></a>
@@ -26,7 +26,7 @@ Jump a Prelude over rush hour. Pull over in Times Square, unfold your phone and 
 
 *West 46th* cuts 45 seconds of in-game footage to *Green Wave*, an original track made with IFONE’s Sublevel synth at 144 BPM. Select a preview above to download the full scene with sound.
 
-**v1.0.1-choom** · A rocket can slip through chain link and hit the post behind it. When two buildings fall together, both can crush a car. A collapse caused by another driver no longer raises your wanted level.
+**v1.0.1-choom** · A rocket can slip through chain link and hit the post behind it. When two buildings fall together, both can crush a car. A collapse caused by another driver no longer raises your wanted level. A witness who cheers mid-call sends a single report.
 
 ## Start at the park
 

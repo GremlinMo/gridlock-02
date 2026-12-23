@@ -63665,6 +63665,7 @@ struct Life {
               n.report.t = gTime;
               calls.push_back(n.report);
               if (calls.size() > 8) calls.erase(calls.begin());
+              n.act = AC_CALL;  // A cheer may keep the phone up. Send the report only once.
             }
             break;
           case AC_CHAT:
@@ -85517,6 +85518,11 @@ struct Saves {
     gEvents.last.clear();
     life.calls.clear();
     life.calling = 0;
+    // Traffic and pedestrians can outlive a reset. Their old incidents belong to the previous scene.
+    for (auto &n : life.folk())
+      if (n.on && n.mode == Life::M_ACT && n.act == Life::AC_COPS) n.act = Life::AC_CALL;
+    for (Vehicle &c : cars.v)
+      if (c.on) c.blame = c.fatalBy = DR_NONE;
   }
   void resume() {
     apply(held);
