@@ -13,7 +13,7 @@
 //  Build & run (Linux, requires X11, OpenGL, ALSA and Cairo development headers):
 //
 //    clang++ -std=c++17 -O2 gridlock.cpp -o gridlock -pthread -lX11 -lGL -lasound -lcairo
-//    For automatic HDR10 output, also install the Vulkan development headers and append -DGRIDLOCK_VULKAN_HDR -lvulkan.
+//    For automatic HDR10 output, also install the Vulkan development headers and append -DGRIDLOCK_VULKAN_HDR -ldl.
 //    ./gridlock
 //
 //  Build & run (Windows 10/11, MinGW-w64 POSIX, x86-64):
@@ -78,7 +78,9 @@
 #include <X11/keysym.h>
 #ifdef GRIDLOCK_VULKAN_HDR
 #define VK_USE_PLATFORM_XLIB_KHR
+#define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#include <dlfcn.h>
 #endif
 #undef Font
 #undef Window
@@ -75576,6 +75578,34 @@ struct Pacer {
 
 #ifndef GAME_TEST
 #if defined(__linux__) && defined(GRIDLOCK_VULKAN_HDR)
+// Open Vulkan at the first HDR probe so PCs without the loader can still start in SDR.
+#define VULKAN_CALLS(X) X(vkAcquireNextImageKHR) X(vkAllocateCommandBuffers) X(vkAllocateMemory) X(vkBeginCommandBuffer) X(vkBindImageMemory) \
+  X(vkCmdBlitImage) X(vkCmdPipelineBarrier) X(vkCreateCommandPool) X(vkCreateDevice) X(vkCreateFence) X(vkCreateImage) X(vkCreateInstance) \
+  X(vkCreateSemaphore) X(vkCreateSwapchainKHR) X(vkCreateXlibSurfaceKHR) X(vkDestroyCommandPool) X(vkDestroyDevice) X(vkDestroyFence) \
+  X(vkDestroyImage) X(vkDestroyInstance) X(vkDestroySemaphore) X(vkDestroySurfaceKHR) X(vkDestroySwapchainKHR) X(vkDeviceWaitIdle) \
+  X(vkEndCommandBuffer) X(vkEnumerateDeviceExtensionProperties) X(vkEnumeratePhysicalDevices) X(vkFreeMemory) X(vkGetDeviceProcAddr) \
+  X(vkGetDeviceQueue) X(vkGetImageMemoryRequirements) X(vkGetPhysicalDeviceExternalSemaphoreProperties) X(vkGetPhysicalDeviceFormatProperties) \
+  X(vkGetPhysicalDeviceImageFormatProperties2) X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceProperties2) \
+  X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
+  X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetSwapchainImagesKHR) X(vkQueuePresentKHR) X(vkQueueSubmit) X(vkResetFences) X(vkWaitForFences)
+#define X(name) static PFN_##name name;
+VULKAN_CALLS(X)
+#undef X
+static bool loadVulkan() {
+  static const bool ok = [] {
+    void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return false;
+    bool all = true;
+#define X(name) all = (name = (PFN_##name)dlsym(lib, #name)) && all;
+    VULKAN_CALLS(X)
+#undef X
+    if (!all) dlclose(lib);
+    return all;
+  }();
+  return ok;
+}
+#undef VULKAN_CALLS
+
 // GLX does not label a window as PQ. Only hand presentation to Vulkan if the
 // window system (e.g. Gamescope) explicitly offers a 10-bit HDR10 swapchain.
 // GL writes the final, top-down BT.2020/PQ picture directly into GPU memory
@@ -75665,6 +75695,7 @@ struct LinuxHDR {
     ci.pApplicationInfo = &app;
     ci.enabledExtensionCount = 3;
     ci.ppEnabledExtensionNames = extensions;
+    if (!loadVulkan()) return false;
     VkInstance created{};
     if (vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return false;
     instance = created;
