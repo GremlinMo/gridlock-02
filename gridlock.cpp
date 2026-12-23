@@ -55302,6 +55302,7 @@ struct Skater {
   float safeT = 0, resetT = 9;  // recent spots on open ground, newest last
   Combo cb;
   long long score = 0, best = 0, shown = 0;
+  uint64_t sessionPoints = 0;  // A full lifetime score must not block a new challenge.
   std::vector<Popup> pops;
   std::string banner;
   float bannerT = 9;
@@ -55364,6 +55365,7 @@ struct Skater {
   void bank() {
     if (!cb.on) return;
     const long long v = cb.points();
+    sessionPoints += v;
     score = std::min(score + v, SCORE_LIMIT);
     best = std::max(best, v);
     int m = cb.mult;
@@ -67786,7 +67788,11 @@ struct Missions {
   CastMember act[8];
   Race race;
   Driver drv[8];
-  long long scoreStart = 0;  // large saved scores lose single points if kept in a float
+  uint64_t scoreStart = 0;
+  long long trickPoints() const {
+    // Subtract before clamping. Unsigned subtraction also covers a counter wrap during a challenge.
+    return (long long)std::min<uint64_t>(sk8.sessionPoints - scoreStart, SCORE_LIMIT);
+  }
   float num[8] = {}, nurseHp = 0, tipT = 0, stuckT = 0;
   int nurseV = -1, pull = -1;
   std::vector<int> goons;
@@ -67991,7 +67997,7 @@ struct Missions {
   struct Save {
     int m = -1, st = 0, kind = 0, cnt = 0;
     vec3 p, col;
-    long long scoreStart = 0;
+    uint64_t scoreStart = 0;
     float yaw = 0, heat = 0, health = 1, num[8] = {};
     int slot = 0;
   } save;
@@ -68500,7 +68506,7 @@ void Missions::script(float dt) {
           phone(C_MINA, "Dex! Behind you! No, phone. The man from Permits is here with a clipboard.");
           phone(C_MINA, "He says a block party needs a 'cultural component'. You are the cultural component.", 5);
           cnt = (int)sk8.recent.size();
-          scoreStart = sk8.score;
+          scoreStart = sk8.sessionPoints;
         }
         task("Show Mina a kickflip: SPACE to jump, then J");
         if (hero.mode != PM_BOARD) task("Press G to get on the board");
@@ -68519,11 +68525,11 @@ void Missions::script(float dt) {
       } else {
         if (fresh) {
           phone(C_MINA, "He's tapping his foot, Dex. String a few together. Big finish!");
-          scoreStart = sk8.score;
+          scoreStart = sk8.sessionPoints;
         }
         noGoal("Bank 800 points of tricks. Chain them for a multiplier");
         gDash.countName = "POINTS";
-        gDash.count = (int)std::clamp(sk8.score - scoreStart, 0LL, 999999999LL);
+        gDash.count = (int)std::clamp(trickPoints(), 0LL, 999999999LL);
         gDash.countMax = 800;
         if (gDash.count >= 800) {
           phone(C_MINA, "He stamped it! He stamped my HAND, but it counts!", 1);
@@ -69972,12 +69978,12 @@ void Missions::tricks(float dt) {
   const TrickDef &d = SPOTS[cnt];
   if (fresh) {
     num[0] = d.time;
-    scoreStart = sk8.score;
+    scoreStart = sk8.sessionPoints;
     gDash.say(d.name, fmt("%s points in %.0f seconds", commas(d.score).c_str(), d.time), 0xff8ad0, 2.5f);
     sk8.recent.clear();
   }
   num[0] -= dt;
-  long long got = sk8.score - scoreStart;
+  long long got = trickPoints();
   bool open_ = sk8.cb.on;
   gDash.timer = std::max(0.f, num[0]);
   gDash.countName = "POINTS";
