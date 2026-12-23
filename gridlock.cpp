@@ -74227,7 +74227,8 @@ float box(vec2 p,vec2 h,float r){ vec2 q=abs(p)-h+r; return r-length(max(q,0.))-
 // smoothstep is undefined unless its first edge is the smaller one: this is the falling kind, 1 below lo and 0 above hi, also when lo==hi
 float fall(float hi,float lo,float x){ float t=clamp((hi-x)/max(hi-lo,1e-6),0.,1.); return t*t*(3.-2.*t); }
 float sq(float x){ return x*x; }                          // pow is undefined below 0
-float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// chance, from a pair of whole numbers. In integers, because it decides which windows are lit and every driver has to agree on that
+float h1(vec2 p){ ivec2 q=ivec2(floor(p+.5)); uint n=uint(q.x)*0x9E3779B1u+uint(q.y)*0x85EBCA77u; n^=n>>15; n*=0x2C1B3C6Du; n^=n>>12; n*=0x297A2D39u; n^=n>>15; return float(n>>8)/16777216.; }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vn(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 vec2 rot(vec2 p,float a){ float c=cos(a),s=sin(a); return vec2(p.x*c-p.y*s,p.x*s+p.y*c); }
@@ -74297,7 +74298,7 @@ void main(){
     c.rgb*=t; }
   else if(k==7){ float r=clamp(1.-length(vU),0.,1.); a=pow(r,vK.y); }
   else if(k==8){ int w=int(vK.y+.5); float t=vK.z,e=vK.w; vec3 A=vC.rgb,B=vD.rgb,q=w==0?silk(vU,t,e,A,B):w==1?rush(vU,t,e,A,B):w==2?relief(vU,t,e,A,B):w==3?glass(vU,t,e,A,B):w==4?hide(vU,t,e,A,B):skyline(vU,t,e,A,B); c=vec4(q+(h1(gl_FragCoord.xy)-.5)/255.,vC.a); }
-  else if(k==9){ vec2 g=vU/vK.yz,i=floor(g),f=fract(g),e=max(fwidth(g),1e-5); vec2 m=smoothstep(vec2(.18,.24)-e*.5,vec2(.18,.24)+e*.5,f)*(1.-smoothstep(vec2(.82,.80)-e*.5,vec2(.82,.80)+e*.5,f)); float s=m.x*m.y,q=fall(.75,.35,max(e.x,e.y)); s=mix(.34,s,q); float on=step(h1(i+floor(x*997.)),vK.w); vec3 dark=mix(c.rgb*.42,vec3(.20,.27,.36),.55); c.rgb=mix(c.rgb,mix(dark,vD.rgb*(.75+.4*h1(i.yx)),on*vD.a),s*step(0.,g.y)); c.rgb*=1.-.10*step(f.y,.07)*q; }
+  else if(k==9){ vec2 g=vU/vK.yz,i=floor(g),f=fract(g),e=max(fwidth(g),1e-5); vec2 m=smoothstep(vec2(.18,.24)-e*.5,vec2(.18,.24)+e*.5,f)*(1.-smoothstep(vec2(.82,.80)-e*.5,vec2(.82,.80)+e*.5,f)); float s=m.x*m.y,q=fall(.75,.35,max(e.x,e.y)); s=mix(.34,s,q); float on=step(h1(i+floor(x*1024.)),vK.w); vec3 dark=mix(c.rgb*.42,vec3(.20,.27,.36),.55); c.rgb=mix(c.rgb,mix(dark,vD.rgb*(.75+.4*h1(i.yx)),on*vD.a),s*step(0.,g.y)); c.rgb*=1.-.10*step(f.y,.07)*q; }
   else if(k==10){ vec2 q=vU*.16; float w=vn(q*1.7+vec2(vK.y*.5,vK.y*.2))+vn(q*3.9-vec2(vK.y*.3,vK.y*.4))*.5; c.rgb*=.80+.28*w; c.rgb+=vD.rgb*smoothstep(1.12,1.32,w)*.55; }
   else if(k==11){ vec2 g=vU*vec2(2.,4.); int cx=int(g.x),cy=int(g.y),n=cy*2+cx; vec2 f=(fract(g)-.5); int b=int(vK.y+.5); float r=vK.z; a=float((b>>n)&1)*clamp((r-length(f*vec2(1.,1.)))*vK.w/uPx+.5,0.,1.); }
   else if(k==12){ c.rgb*=.90+.12*h1(floor(vU*3.))+.10*(vn(vU*.35)-.5); }
@@ -74339,8 +74340,8 @@ static inline int lit(int c, num k) {
   return (r << 16) | (g << 8) | l;
 }
 int hsv(num h, num s, num v) {
-  h = fmod(fmod(h, 1) + 1, 1) * 6;
-  const int i = int(h);
+  h = (h - floor(h)) * 6;
+  const int i = imin(5, int(h));
   const num f = h - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
   const num r = i == 0 || i == 5 ? v : i == 1 ? q : i == 4 ? t : p, g = i == 1 || i == 2 ? v : i == 0 ? t : i == 3 ? q : p, b = i == 3 || i == 4 ? v : i == 2 ? t : i == 5 ? q : p;
   return (int(r * 255 + .5) << 16) | (int(g * 255 + .5) << 8) | int(b * 255 + .5);
@@ -74374,6 +74375,18 @@ static inline void vput(num x, num y, num z, num u, num v) {
   q.d[2] = (uint8_t)DC;
   q.d[3] = (uint8_t)(sat(DA) * 255 + .5);
   F.v.push_back(q);
+}
+static void vcell(num x0, num y0, num x1, num y1) {  // two triangles, u and v from 0 to 1; the same as six vput, but packed once
+  vput(x0, y0, 0, 0, 0);
+  Vtx a = F.v.back(), b = a, c = a, d = a;
+  b.x = c.x = float(x1);
+  c.y = d.y = float(y1);
+  b.u = c.u = c.v = d.v = 1;
+  F.v.push_back(b);
+  F.v.push_back(c);
+  F.v.push_back(a);
+  F.v.push_back(c);
+  F.v.push_back(d);
 }
 static void batch(int tex) {  // starts a new run of triangles when something about it differs
   if (!F.b.empty()) {
@@ -75153,8 +75166,8 @@ Vec<num> dotZ, dotL, dotH, dotS;            // of each dot: how near, how light,
 Vec<int> dotI;                              // the point of the band in it, or -1
 Vec<num> floorS;                            // where the band's shadow falls
 Vec<num> bandC, bandS, bandV;               // cosine and sine along the band, the place across it
-Vec<num> colF, colD, colC, colS;            // of each slice: how far along, how fast it turns, cosine and sine of its angle
-Vec<int> colInk, rowInk;                    // which texel of the letters: along, on either side, and across
+Vec<num> colF, colD, colC, colN;            // of each slice: how far along, how fast it turns, cosine of its angle, two directions
+Vec<int> wordInk, colInk, rowInk, colM;           // which texel of the letters: along, on either side, and across
 Vec<num> floorF, floorH;                    // the floor's dots
 Vec<int> floorG;
 struct Ink {
@@ -75163,13 +75176,20 @@ struct Ink {
   bool on = false;
 };
 Vec<Ink> inks;                              // the dots of the two lines of lettering, with their shadows
-Vec<num> sweepL, hueC, hueS, darkL;
+Vec<num> sweepL, hueC, hueS, darkL, riseL;
 int cube(num v) {  // the steps of the terminal's 6 x 6 x 6 colours
   return v < .19 ? 0 : v < .45 ? 95 : v < .61 ? 135 : v < .765 ? 175 : v < .92 ? 215 : 255;
 }
 int term256(num h, num s, num v) {
   const int c = hsv(h, s, v);
   return (cube((c >> 16) / 255.0) << 16) | (cube(((c >> 8) & 255) / 255.0) << 8) | cube((c & 255) / 255.0);
+}
+num angleOf(num y, num x) {  // atan2 in turns, to a ten thousandth of a turn
+  const num a = fabs(x), b = fabs(y), q = fmin(a, b) / fmax(fmax(a, b), 1e-9), s = q * q;
+  num r = (((-.0464964749 * s + .15931422) * s - .327622764) * s * q + q) / TAU;
+  if (b > a) r = .25 - r;
+  if (x < 0) r = .5 - r;
+  return y < 0 ? -r : r;
 }
 int inkCol(const Str &s, num u) {  // the column of the letters' picture that is u ems along the line, or -1
   const int n = len(s);
@@ -75192,23 +75212,35 @@ bool inkAt(const Str &s, num u, num v, num w) {  // is there a letter here?
   const int a = inkCol(s, u), b = inkRow(v);
   return a >= 0 && b >= 0 && ATLAS.px[a + b] / 255.0 * SPREAD < w;
 }
+const Str BANDTEXT = "OMINOUS INDUSTRIES \204 ";
+num bandW = 1;
 void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
   // The half turn is not spread evenly: most of the band stands up and the twist is one clear fold that travels across the front.
   const num yaw = t * 1.15, pit = .46 + .12 * sin(t * .9), fold = PI * .5 - yaw + 1.35 - t * .80, h0 = 1.22 + .16 * sin(t * 1.3), ca = cos(yaw), sa = sin(yaw), cb = cos(pit), sb = sin(pit);
-  const Str words = "OMINOUS INDUSTRIES \204 ";
-  const num W = tw(words, 1), la = t * 2.0, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
+  const num W = bandW, la = t * 2.0, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
   const num ll = sqrt(lx * lx + ly * ly + lz * lz), sx = lx / ly, sz = lz / ly;
   for (int i = 0; i < NU; i++) {
-    const num cu = bandC[i], su = bandS[i], f = fmod((TAU * i / NU - fold) / TAU + 40.5, 1), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), ch = cos(h), sh = sin(h);
+    const num cu = bandC[i], su = bandS[i], f0 = num(i) / NU - fold / TAU + 40.5, f = f0 - floor(f0), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), ch = cos(h), sh = sin(h);
     colF[i] = f;
     colD[i] = .5 * (.22 + .78 * 6 * q0 * (1 - q0) / .46);
     colC[i] = ch;
-    colS[i] = sh;
     // the middle of the slice and the way across it, both already turned
     const num x0 = cu * ca - su * sa, z1 = cu * sa + su * ca, y0 = z1 * sb, z0 = z1 * cb;
     const num xv = ch * x0, zv1 = ch * z1, yv = sh * cb + zv1 * sb, zv = zv1 * cb - sh * sb;
-    for (int j = 0; j < NV; j++) {
-      const num v = bandV[j], z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
+    // The way along the middle and the way across are at right angles, so the normal is r * (a,b,c) - v * turn * (d,e,f), its length known
+    colN[i * 6] = -sh * x0;
+    colN[i * 6 + 1] = ch * cb - sh * z1 * sb;
+    colN[i * 6 + 2] = -ch * sb - sh * z1 * cb;
+    colN[i * 6 + 3] = -z1;
+    colN[i * 6 + 4] = x0 * sb;
+    colN[i * 6 + 5] = x0 * cb;
+    // as many points across as there are dots to fill: fewer where it is far away or seen from its edge
+    const num near_ = fmax(z0 + zv * HALFW, z0 - zv * HALFW), wide = sqrt(xv * xv + yv * yv) + fabs(zv) * .5;
+    const int m = imax(3, imin(NV, int(wide * 2 * HALFW * scale * 3.6 / (3.6 - near_) * 1.15) + 1));
+    const num v0 = (1.0 / m - 1) * HALFW, dv = 2 * HALFW / m;
+    colM[i] = m;
+    for (int j = 0; j < m; j++) {
+      const num v = v0 + j * dv, z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
       const int ix = int(cx + (x0 + v * xv) * k), iy = int(cy - (y0 + v * yv) * k);
       if (ix < 0 || iy < 0 || ix >= DW || iy >= DH) continue;
       const int q = iy * DW + ix;
@@ -75225,20 +75257,20 @@ void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
   }
   // One side: a second lap comes back on what looked like the other face. Colours and words need two laps to close.
   for (int i = 0; i < NU; i++)
-    for (int b = 0; b < 2; b++) colInk[i * 2 + b] = inkCol(words, fmod((colF[i] + b) * W * 1.5 + t * 1.2, W));
+    for (int b = 0; b < 2; b++) {
+      const num w = (colF[i] + b) * 1.5 + t * 1.2 / W;
+      colInk[i * 2 + b] = wordInk[int((w - floor(w)) * len(wordInk))];
+    }
   const num hn = 1 / sqrt((lx * lx + ly * ly) / ll / ll + (lz / ll + 1) * (lz / ll + 1)), l1 = lx / ll, l2 = ly / ll, l3 = lz / ll, inkMax = .075 / SPREAD * 255;
   for (int q = 0; q < DW * DH; q++) {
     const int n = dotI[q];
     if (n < 0) continue;
     const int i = n >> 7, j = n & 127;
-    const num v = bandV[j], cu = bandC[i], su = bandS[i], ch = colC[i], sh = colS[i], r = 1 + v * ch, vh = v * colD[i];
-    // tangents along and across, then the normal, then turn it
-    const num ax = -r * su - vh * sh * cu, ay = vh * ch, az = r * cu - vh * sh * su, bx = ch * cu, bz = ch * su;
-    const num nx = ay * bz - az * sh, ny = az * bx - ax * bz, nz = ax * sh - ay * bx, nl = 1 / sqrt(nx * nx + ny * ny + nz * nz);
-    const num m1 = nx * sa + nz * ca, mx = (nx * ca - nz * sa) * nl, my = (ny * cb + m1 * sb) * nl, mz = (m1 * cb - ny * sb) * nl;
+    const num v = ((j + .5) / colM[i] * 2 - 1) * HALFW, ro = 1 + v * colC[i], vh = v * colD[i], nl = 1 / sqrt(ro * ro + vh * vh), ra = ro * nl, va = vh * nl;
+    const num mx = ra * colN[i * 6] - va * colN[i * 6 + 3], my = ra * colN[i * 6 + 1] - va * colN[i * 6 + 4], mz = ra * colN[i * 6 + 2] - va * colN[i * 6 + 5];
     const int back = mz < 0 ? 1 : 0;
     const num az2 = fabs(mz), l = (mx * l1 + my * l2 + mz * l3) * (back ? -1 : 1), g = fmax(0, (l + az2) * hn), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, sp = g16 * g16 * g2, rim = 1 - az2;
-    const int a = colInk[i * 2 + back], b = rowInk[j * 2 + back];
+    const int a = colInk[i * 2 + back], b = rowInk[int((v / HALFW + 1) * .5 * NV) * 2 + back];
     const bool letter = a >= 0 && b >= 0 && ATLAS.px[a + b] < inkMax;
     num lum = .10 + .70 * fmax(0, l) + rim * rim * rim * .30 + (fabs(v) > .92 * HALFW ? .42 : 0);
     if (letter) lum = lum * .22;
@@ -75284,7 +75316,10 @@ void bootMake() {  // once
   colF.resize(NU);
   colD.resize(NU);
   colC.resize(NU);
-  colS.resize(NU);
+  colM.resize(NU);
+  colN.resize(NU * 6);
+  bandW = tw(BANDTEXT, 1);
+  for (int i = 0; i < int(bandW * EM); i++) wordInk.push_back(inkCol(BANDTEXT, (i + .5) / EM));
   colInk.resize(NU * 2);
   sweepL.resize(1024);
   for (int i = 0; i < NU; i++) {
@@ -75311,6 +75346,7 @@ void bootMake() {  // once
     hueC.push_back(cos((i + .5) / 1024 * TAU));
     hueS.push_back(sin((i + .5) / 1024 * TAU));
   }
+  for (int i = 0; i < 720; i++) riseL.push_back(fmin(1, .36 + pow((i + .5) / 1024, .8) * .85));
   for (int i = 0; i < 8; i++) darkL.push_back(pow(BAYER[i] / 1.12, 1 / .75));
 }
 void bootDraw() {
@@ -75371,20 +75407,15 @@ void bootDraw() {
         hs += hueS[k];
         hc += hueC[k];
         sa += dotS[q];
-        if (l > top) top = l;
-        if (l > darkL[(d + (c & 1) * 3 + r * 5) & 7]) bits |= 1 << d;
+        top = fmax(top, l);
+        bits |= int(l > darkL[(d + (c & 1) * 3 + r * 5) & 7]) << d;
       }
       if (!bits) continue;
       const num m = fmax(L / n, top * .7);
-      tint(term256(atan2(hs, hc) / TAU, sa / n, m > .7014 ? 1 : .36 + pow(m, .8) * .85), 1);
+      tint(term256(angleOf(hs, hc), sa / n, m > .7014 ? 1 : riseL[int(m * 1024)]), 1);
       kind(11, bits, .40, 3);
       const num x = c * 6, y = r * 12, X0 = (x + (x - 360) / 360 * e) * tS + tX, Y0 = (y + (y - 300) / 420 * e) * tS + tY;
-      vput(X0, Y0, 0, 0, 0);
-      vput(X0 + w, Y0, 0, 1, 0);
-      vput(X0 + w, Y0 + h, 0, 1, 1);
-      vput(X0, Y0, 0, 0, 0);
-      vput(X0 + w, Y0 + h, 0, 1, 1);
-      vput(X0, Y0 + h, 0, 0, 1);
+      vcell(X0, Y0, X0 + w, Y0 + h);
     }
   txt("Ominous Industries OS\200", 360, 792, 23, 10, PAPER, 0, .94 * in_);
   txt(str(int(done * 100)) + "%", 642, 742, 0.1, 9, PAPER, 1, 0);
