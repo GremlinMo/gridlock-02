@@ -56912,7 +56912,12 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
         // Follow a small turn of the head without pulling the elbow sideways.
         const float turn = clampf(dot(lk, out), -.35f, .35f);
         j[fr ? J_SHR : J_SHL] += (F * .009f - U * .015f) * (w * sc);
-        const vec3 wrist = hd + out * .125f + F * (.057f - .045f * turn) - U * .080f;
+        // The case rests against the hair at the ear. Leave space for
+        // longer cuts and headphones without changing the hand grip.
+        const int cut = L.cut >= 0 ? L.cut : whoIs(L).cut;
+        const bool thick = cut == CT_BOB || cut == CT_WAVY || cut == CT_LONG || cut == CT_SHAG || cut == CT_DREADS;
+        const float ear = cut == CT_AFRO || L.phones ? .154f : thick ? .142f : .125f;
+        const vec3 wrist = hd + out * ear + F * (.057f - .045f * turn) - U * .080f;
         const vec3 guide = F - U * .50f + out * (.54f - .24f * turn + 2.4f * w * (1 - w));
         reach(fr, wrist, w, guide, out * -.075f);
         break;
