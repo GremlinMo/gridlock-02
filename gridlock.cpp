@@ -81779,6 +81779,7 @@ struct Gallery {
   Shot result;
   std::future<Picture> writer, loader;
   std::future<bool> settings;
+  bool indexError = false;
   int restoreAt = 0;
   template<class T> static bool ready(const std::future<T> &job) {
     return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
@@ -81898,6 +81899,7 @@ struct Gallery {
       last.clear();
       error = p.exported ? "BMP exported, but the album entry could not be saved." : "Could not write photo. In memory until exit.";
     } else {
+      indexError = false;
       keepName[result.slot] = false;
       names[result.slot] = p.file;
       caption[result.slot] = result.where;
@@ -81929,10 +81931,15 @@ struct Gallery {
     if (root.empty() || writer.valid()) return;
     if (settings.valid()) {
       if (!quit && !ready(settings)) return;
-      if (!settings.get()) last.clear();
+      indexError = !settings.get();
+      if (indexError) last.clear();
     }
     Str data = manifest(os);
-    if (data == last || data.size() > 1024 * 1024) return;
+    if (data.size() > 1024 * 1024) {
+      indexError = true;
+      return;
+    }
+    if (data == last) return;
     last = data;
     if (quit) {
       if (!Saves::write(root, "ifone.txt", data)) {
@@ -81949,6 +81956,7 @@ struct Shell : Host {
   bool started = false, raised = false, pressed = false, camera = false, shifted = false;
   float motion = 0, t = 0, saveIn = 0, cursorVisible = 0, repeatIn = 0, zoom = 1, yaw = 0, pitch = 0, aspect = 16.f / 9;
   float touchAge = 1;
+  bool warned = false;
   int repeating = 0, forwarding[261] = {};
   vec2 cursor{360,420};
   bool active() const { return raised || motion > 0; }
@@ -81996,7 +82004,9 @@ struct Shell : Host {
   num camAspect() override { return aspect; }
   void camOpen(bool on) override {
     camera = on;
-    if (!on) yaw = pitch = 0, zoom = 1;
+    // A new viewfinder starts at 1x in both versions of IFONE.
+    L.zoom = zoom = 1;
+    if (!on) yaw = pitch = 0;
   }
   void camAim(num dx, num dy, num z) override {
     if (!std::isfinite(dx) || !std::isfinite(dy) || !std::isfinite(z)) return;
@@ -82317,7 +82327,19 @@ struct Shell : Host {
       if (gallery.writer.valid() || gallery.request >= 0) L.busy = std::max(L.busy, num(.25));
       os.tick(dt);
     }
-    if ((owned || saveIn <= 0) && (saveIn -= dt) <= 0) gallery.keep(os), saveIn = 3.f;
+    // Collect the last settings write even if the player already folded the phone.
+    if ((owned || saveIn <= 0 || gallery.settings.valid()) && (saveIn -= dt) <= 0) {
+      gallery.keep(os);
+      saveIn = 3.f;
+    }
+    // Settings, mail and patterns share the photo index. A failure matters
+    // even if the player never opens Camera. Warn once per opening.
+    if (!raised || (!gallery.root.empty() && !gallery.indexError))
+      warned = false;
+    else if (!warned && os.ready() && S.sayT <= 0) {
+      say("IFONE cannot save changes. They may be lost on exit.");
+      warned = true;
+    }
   }
   bool nearEye() const { return motion >= .155f && hero.mode != PM_RAGDOLL && hero.mode != PM_ENTER; }
   void lens(View &v, ::Snap &s) const {

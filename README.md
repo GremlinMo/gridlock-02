@@ -30,7 +30,7 @@ Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land 
 
 ### IFONE
 
-Press **F2** during play to lift and unfold the phone. The city keeps moving, so pull over first. Move the mouse to position the pointer, left-click to tap or drag, and right-click or press **Esc** to go back. Press **F2** to put the phone away. Use **Read Me** on the home screen for a tour.
+Press **F2** during play to lift and unfold the phone. On a Mac keyboard with brightness on the function row, press **Fn+F2**. The city keeps moving, so pull over first. Move the mouse to position the pointer, left-click to tap or drag, and right-click or press **Esc** to go back. Press **F2** to put the phone away. Use **Read Me** on the home screen for a tour.
 
 **Try turning the skyline into music.** Take a photo in Camera. Tap the moving band at the top and choose **Put it on**. Open **Sublevel**, tap the band again, and select the photo. Press **Space** to hear the result. The Strip takes the brightness of sixteen columns in the picture and turns them into a bar of music. It also lets a beat grow into a garden in Snake Cubed.
 
@@ -45,7 +45,7 @@ Press **F2** during play to lift and unfold the phone. The city keeps moving, so
 | Sublevel | Choose a kit, draw a pattern, chain bars and adjust the mix while it plays. Music continues with the phone folded. |
 | Walls | Pick a moving wallpaper and make it react to your beat. |
 
-The phone stores settings, mail and music in `ifone.txt` alongside the game save. Camera keeps a twelve-picture album and writes bitmap files to **IFONE Photos** in the same folder. If it cannot write there, a warning appears and the new pictures last only until you quit. Removing a picture from the album leaves its exported file on disk.
+The phone stores settings, mail and music in `ifone.txt` alongside the game save. Camera keeps a twelve-picture album and writes bitmap files to **IFONE Photos** in the same folder. If it cannot write there, a warning appears and the new pictures last only until you quit. IFONE also warns you if it cannot save changes to mail, settings or music. Removing a picture from the album leaves its exported file on disk.
 
 ### Controls
 
