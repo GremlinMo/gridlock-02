@@ -36786,27 +36786,7 @@ static Skel walkSkel(vec3 p, float yaw, float phase, float speed, float react, f
       if (k > .5f) pm = norm(F + U * .25f) * .07f;
       el = lerp(el, -U + out * .8f, k);
     }
-    if (cheer > .02f) {
-      vec3 t;
-      int v = seed % 3;
-      if (v == 0) {
-        t = sh + U * (.44f + .05f * beat) + out * (.16f + .04f * beat) + F * .10f;
-        if (cheer > .5f) pm = F * .07f;
-      } else if (v == 1) {
-        t = ch + F * .33f - U * .03f + out * (.035f + .10f * sat(sinf(tm * 21) * .8f + .4f));
-        if (cheer > .5f) pm = -out * .07f;
-      } else if (q) {
-        t = sh + U * (.42f + .08f * beat) + F * .14f + out * .05f;
-        if (cheer > .5f) pm = -out * .12f;
-      } else
-        t = lerp(h, sh + F * .20f - U * .30f, .6f);
-      if (load) {
-        t = h;
-        pm = {};
-      }
-      h = lerp(h, t, cheer);
-      el = lerp(el, F * .25f + out - U * .4f, cheer);
-    }
+    // personSkel layers claps, cheers and speech onto these resting arm positions.
     (q ? b.haR : b.haL) = h;
     (q ? b.elbR : b.elbL) = el;
     (q ? b.pmR : b.pmL) = pm;
@@ -56840,13 +56820,45 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
   const int id = n.id;
   const bool left = n.kit & KT_LEFT;
   const float S0 = left ? -1.f : 1.f;
-  auto reach = [&](int q, vec3 h, float w, vec3 pole, vec3 palm) {
-    int a = q ? J_SHR : J_SHL;
-    vec3 e = lerp(j[a + 2], h, w);
-    j[a + 1] = ik2(j[a], e, UARM * sc, FARM * sc, pole);
-    j[a + 2] = e;
-    int pm = q ? J_PMR : J_PML;
-    j[pm] = lerp(j[pm] - j[a + 2] + e, e + palm, w);
+  auto reach = [&](int q, vec3 h, float w, vec3 pole, vec3 palm, bool raise = false) {
+    if (w <= 0) return;
+    const int a = q ? J_SHR : J_SHL, pm = q ? J_PMR : J_PML;
+    const vec3 elbow = ik2(j[a], h, UARM * sc, FARM * sc, pole);
+    // Rotate the arm into the gesture and interpolate the bend separately.
+    // Switching the elbow's guide at the first hint of speech snapped it
+    // outwards while the wrist was still down by the waist.
+    struct Arm {
+      quat plane;
+      float bend, roll, tilt;
+    };
+    auto arm = [&](vec3 e, vec3 wrist, vec3 hand) {
+      const vec3 u = norm(e - j[a]), f = norm(wrist - e), p = norm(hand);
+      const quat plane = qbasis(u, len(cross(u, f)) > .001f ? f : F);
+      const vec3 n = qrot(plane, {0, 0, 1});
+      return Arm{plane, acosf(clampf(dot(u, f), -1, 1)), atan2f(dot(p, n), dot(p, cross(n, f))), dot(p, f)};
+    };
+    const vec3 old = j[pm] - j[a + 2];
+    const Arm start = arm(j[a + 1], j[a + 2], old), end = arm(elbow, h, palm);
+    quat plane;
+    if (raise) {
+      // Lead a high reach forward past the chest. The direct path from a
+      // folded arm to a raised fist can change sides at half a turn.
+      const vec3 side = Rt * (q ? 1.f : -1.f);
+      const quat mid = qbasis(F * .36f - U * .57f + side * .53f, F * .80f + U - side * .20f);
+      plane = qlerp(qlerp(start.plane, mid, w), qlerp(mid, end.plane, w), w);
+    } else {
+      plane = qlerp(start.plane, end.plane, w);
+    }
+    const float bend = lerp(start.bend, end.bend, w), c = cosf(bend), s = sinf(bend);
+    const vec3 fore = qrot(plane, {c, s, 0});
+    j[a + 1] = j[a] + qrot(plane, {UARM * sc, 0, 0});
+    j[a + 2] = j[a + 1] + fore * (FARM * sc);
+    // Keep the palm relative to the moving forearm. The length of the
+    // marker encodes finger curl. Limit wrist tilt as the hand comes up.
+    const float roll = lerpAng(start.roll, end.roll, w), r = cosf(roll);
+    const float tilt = lerp(start.tilt, clampf(end.tilt, -.46f, .46f), w);
+    const vec3 side = qrot(plane, {-s * r, c * r, sinf(roll)});
+    j[pm] = j[a + 2] + (fore * tilt + side * sqrtf(std::max(0.f, 1 - tilt * tilt))) * lerp(len(old), len(palm), w);
   };
   const int fr = left ? 0 : 1;
   vec3 lk = norm(j[J_LOOK] - j[J_HEAD]);
@@ -56854,13 +56866,20 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
   const vec3 ch = j[J_CHEST], hd = j[J_HEAD];
   float w = smooth(0, 1, n.phone);
   const vec3 out = Rt * S0;
-  if (w > .01f) switch (n.hold) {
+  if (w > 0) switch (n.hold) {
       case HD_CALL:
-      case HD_BOOTH:
-        reach(fr, hd + out * .145f + F * .015f - U * .065f, w, out * .55f - U - F * .1f, out * -.075f);
+      case HD_BOOTH: {
+        // Relax the shoulder toward the ribs as the receiver comes up.
+        // Follow a small turn of the head without pulling the elbow sideways.
+        const float turn = clampf(dot(lk, out), -.35f, .35f);
+        j[fr ? J_SHR : J_SHL] += (F * .009f - U * .015f) * (w * sc);
+        const vec3 wrist = hd + out * .125f + F * (.059f - .045f * turn) - U * .074f;
+        const vec3 guide = F - U * .50f + out * (.54f - .24f * turn + 2.4f * w * (1 - w));
+        reach(fr, wrist, w, guide, out * -.075f);
         break;
+      }
       case HD_TEXT:
-        reach(fr, ch + F * .25f - U * .05f + out * .05f, w, out * .5f - U, U * -.075f);
+        reach(fr, ch + F * .233f - U * .067f + out * .042f, w, out * .84f - U, norm(U * .71f - F * .79f) * .108f);
         lk = lerp(lk, norm(F * .75f - U * .7f), w);
         break;
       case HD_SMOKE: {
@@ -56950,33 +56969,36 @@ static Skel personSkel(const NpcS &n, const Look &L, const Snap &s) {
       default:
         break;
     }
-  if (n.talk > .05f && n.hold != HD_PAPER && n.hold != HD_CAMERA) {
+  if (n.talk > 0 && n.hold != HD_PAPER && n.hold != HD_CAMERA) {
     float t = t0 * 2.3f + id;
     for (int q = 0; q < 2; q++) {
-      if ((q == fr && w > .3f) || (!q && L.hold) || (q && left)) continue;
+      if ((!q && L.hold) || (q && left)) continue;
       float z = q ? 1.f : -1.f, e = n.talk * smooth(-.2f, .5f, sinf(t * (q ? 1.f : .8f) + (q ? 0 : 2)));
+      // Free the phone hand gradually so it never jumps between gestures.
+      if (q == fr) e *= 1 - smooth(0, .48f, w);
       int a = q ? J_SHR : J_SHL;
       reach(q, j[a] + F * (.30f + .05f * sinf(t * 2.1f)) + U * (-.20f + .10f * sinf(t * 1.7f + q)) - Rt * (z * .04f), e * .9f, Rt * z * .6f - U, U * .07f);
     }
     lk = norm(lk + U * (.09f * n.talk * sinf(t * 2.7f)));
   }
-  if (n.clap > .02f && n.cheer < .3f && !left && !L.hold) {
-    float e = smooth(0, .3f, n.clap), g = .03f + .08f * fabsf(sinf(t0 * 13 + id * 2));
+  if (n.clap > 0 && n.cheer < .6f && !left && !L.hold) {
+    float e = smooth(0, .3f, n.clap) * (1 - smooth(0, .6f, n.cheer)), g = .03f + .08f * fabsf(sinf(t0 * 13 + id * 2));
     vec3 c = ch + F * .32f + U * .02f;
     for (int q = 0; q < 2; q++) {
       float z = q ? 1.f : -1.f;
       reach(q, c + Rt * (z * g), e, Rt * (z * .8f) - U, Rt * (z * -.07f));
     }
   }
-  if (n.cheer > .04f && n.react < .5f && w < .5f) {
-    float e = smooth(0, .3f, n.cheer), t = t0 * 9 + id * 1.9f;
+  if (n.cheer > 0 && n.react < .5f && w < .5f) {
+    float e = smooth(0, .60f, n.cheer), t = t0 * 9 + id * 1.9f;
+    e *= (1 - smooth(.08f, .5f, n.react)) * (1 - smooth(0, .5f, w));
     int kind = id % 3;
     for (int q = 0; q < 2; q++) {
       float z = q ? 1.f : -1.f;
       if ((kind == 1 && !q) || (q && left) || (!q && L.hold)) continue;
       vec3 h = kind == 2 ? hd + U * .10f + Rt * (z * .13f) - F * .02f
                          : j[q ? J_SHR : J_SHL] + U * (.40f + .11f * sinf(t + q * kind * 2.f)) + Rt * (z * .13f) + F * .12f;
-      reach(q, h, e, Rt * z + F * .3f - U * (kind == 2 ? -.3f : .4f), F * .06f);
+      reach(q, h, e, Rt * z + F * .3f - U * (kind == 2 ? -.3f : .4f), F * .06f, true);
     }
   }  // both arms up, one fist pumping, or hands on the head in disbelief
   if (n.kit & KT_PRAM)
@@ -57059,42 +57081,59 @@ static void carry(MB &b, const NpcS &n, const Look &L, const Skel &k, const Snap
   const int ha = left ? J_HAL : J_HAR;
   const float S0 = left ? -1.f : 1.f;
   const bool up = n.pose == PK_NONE || n.pose == PK_SIT;
-  if (n.phone > .5f && up) switch (n.hold) {
-      case HD_CALL:
+  // Show the receiver while it is still low, before the hand crosses the chest.
+  const bool phone = n.hold == HD_CALL || n.hold == HD_TEXT;
+  if (up && n.phone > (phone ? .10f : .50f)) switch (n.hold) {
       case HD_BOOTH: {
         vec3 h = j[ha], fc = Rt * -S0, d = norm(U * .95f - F * .30f);
         mat4 X = b.X;
         b.X = mTrans(h + d * .05f + fc * .035f) * mQuat(qbasis(d, fc));
-        if (n.hold == HD_BOOTH) {
-          b.st = S(0x101112, M_RUBBER, .5f);
-          b.cyl({-.10f, 0, 0}, {.10f, 0, 0}, .014f, .014f, 6);
-          for (float x : {-.10f, .10f}) b.cyl({x, 0, 0}, {x, .028f, 0}, .030f, .030f, 8);
-          b.X = X;
-          vec3 a = h - d * .05f, c = n.p + F * .52f + U * 1.30f;
-          b.st = S(0x9aa0a4, M_METAL, .35f, 0, .8f);
-          vec3 p = a;
-          for (int i = 1; i <= 5; i++) {
-            float t = i / 5.f;
-            vec3 q = lerp(a, c, t) - U * (.30f * 4 * t * (1 - t) * .5f);
-            b.cyl(p, q, .007f, .007f, 4, false);
-            p = q;
-          }
-        } else {
-          b.st = S(0x9aa2ac, M_METAL, .35f, 0, .5f);
-          b.box({0, 0, 0}, {.048f, .009f, .022f});
-          b.X = X;
+        b.st = S(0x101112, M_RUBBER, .5f);
+        b.cyl({-.10f, 0, 0}, {.10f, 0, 0}, .014f, .014f, 6);
+        for (float x : {-.10f, .10f}) b.cyl({x, 0, 0}, {x, .028f, 0}, .030f, .030f, 8);
+        b.X = X;
+        vec3 a = h - d * .05f, c = n.p + F * .52f + U * 1.30f;
+        b.st = S(0x9aa0a4, M_METAL, .35f, 0, .8f);
+        vec3 p = a;
+        for (int i = 1; i <= 5; i++) {
+          float t = i / 5.f;
+          vec3 q = lerp(a, c, t) - U * (.30f * 4 * t * (1 - t) * .5f);
+          b.cyl(p, q, .007f, .007f, 4, false);
+          p = q;
         }
         break;
       }
+      case HD_CALL:
       case HD_TEXT: {
-        vec3 c = j[ha] + F * .05f + U * .035f, d = norm(U * .75f + F * .65f), f = norm(U * .65f - F * .75f);
-        mat4 X = b.X;
-        b.X = mTrans(c) * mQuat(qbasis(d, f));
-        b.st = S(0x5a6474, M_METAL, .35f, 0, .5f);
-        b.box({0, 0, 0}, {.048f, .009f, .022f});
-        b.st = S(0x8fd0f0, M_GLOW, .4f, .05f);
-        b.box({.020f, .0098f, 0}, {.018f, .001f, .015f});
-        b.X = X;
+        // Rest the phone on the palm throughout the lift. The wrist joint
+        // alone does not tell us where the fingers or the earpiece are.
+        const vec3 wrist = j[ha], palm = norm(j[left ? J_PML : J_PMR] - wrist);
+        const vec3 along = norm(projPlane(wrist - j[left ? J_ELL : J_ELR], palm));
+        const vec3 thumb = cross(along, palm) * (left ? -1.f : 1.f);
+        const bool reading = n.hold == HD_TEXT;
+        const vec3 top = reading ? along * .19f + thumb : along * .77f - thumb * .64f;
+        const vec3 centre = wrist + along * (L.fem ? .056f : .064f) + palm * (L.fem ? .026f : .029f) +
+                            thumb * (reading ? .020f : -.012f);
+        const mat4 save = b.X;
+        b.X = mTrans(centre) * mQuat(qbasis(top, palm));
+        b.st = S(0x263344, M_PLAIN, .37f);
+        if (!fine)
+          b.box({0, 0, 0}, {.051f, .010f, .022f});
+        else {
+          b.roundBox({0, 0, 0}, {.053f, .010f, .022f}, .004f);
+          b.st = S(0xa6b1b8, M_METAL, .34f, 0, .63f);
+          b.roundBox({0, .007f, 0}, {.051f, .004f, .0215f}, .003f);
+          b.st = S(0x13181c, M_RUBBER, .56f);
+          b.box({.043f, .011f, 0}, {.0016f, .0006f, .008f});
+          b.box({.019f, .011f, 0}, {.016f, .0007f, .017f});
+          for (int i = 0; i < 4; i++)
+            for (int k = -1; k <= 1; k++) b.box({-.013f - i * .009f, .011f, k * .011f}, {.0026f, .0012f, .004f});
+          b.st = S(0x99ccaa, M_GLOW, .3f, n.hold == HD_TEXT ? .33f : .04f);
+          b.box({.019f, .0118f, 0}, {.013f, .0003f, .015f});
+          b.st = S(0x455665, M_PLAIN, .43f);
+          b.roundBox({-.008f, -.009f, 0}, {.038f, .002f, .0175f}, .0015f);
+        }
+        b.X = save;
         break;
       }
       case HD_SMOKE: {
@@ -57343,6 +57382,7 @@ struct Life {
     bool lead = true, jog = false, fan = false, tourist = false, vendor = false, jay = false, puppet = false, mood = false;
     const Lines *lines = nullptr;  // lk: his clothes in gWardrobe. lead: of a pair, the one who picks the way. pal: who sits next to him. by: who floored him.
                                    // mood: gets up angry. lines: what he will say when it sinks in. pose: for a puppet
+    float cheerPose = 0, clapPose = 0;
     float lat = 0, t = 0, think = 0, stopT = 20, stun = 0, cool = 0, hp = 1, cheer = 0, clap = 0, phone = 0, talk = 0, gaze = 0, hype = 0, hypeT = 0,
           guts = .5f, stuck = 0, limp = 0, a = 0, b = 0, face = 0, bite = 0, eyeT = 0, dread = 0, downT = 0, fuss = 0, slow = 1, petYaw = 0, petPh = 0,
           petV = 0, gy = 0;
@@ -58669,7 +58709,7 @@ struct Life {
     n.hold = HD_NONE;
     n.kit &= KT_LEFT | KT_DOG;
     n.stun = n.dread = n.downT = 0;
-    n.cheer = n.clap = 0;
+    n.cheer = n.clap = n.cheerPose = n.clapPose = 0;
     n.from = from;
     rag[q].start(s, n.v);
     rag[q].hit(at_, dv);
@@ -59204,6 +59244,9 @@ struct Life {
     n.limp -= dt;
     n.cheer = std::max(0.f, n.cheer - dt * .42f);
     n.clap = std::max(0.f, n.clap - dt * .3f);
+    // Reactions fire immediately, but the arm needs time to rise.
+    n.cheerPose = std::min(n.cheer, n.cheerPose + 1.05f * dt);
+    n.clapPose = std::min(n.clap, n.clapPose + .8f * dt);
     if (n.rag >= 0) {
       ragged(n, i, dt);
       return false;
@@ -60302,10 +60345,10 @@ struct Life {
       o.phase = n.phase;
       o.speed = n.sp;
       o.react = n.react;
-      o.cheer = n.cheer;
+      o.cheer = n.cheerPose;
       o.phone = n.phone;
       o.talk = n.talk;
-      o.clap = n.clap;
+      o.clap = n.clapPose;
       o.gaze = n.gaze;
       o.hold = (int8_t)n.hold;
       o.kit = (int8_t)n.kit;
