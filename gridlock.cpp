@@ -38831,7 +38831,7 @@ struct CarArt {
     GpuMesh whole, glass, body, part[VP_N], pane[VP_N], dpane[4];
   };  // whole and glass: everything in one piece, for cars that are still in one piece
   struct Husk {
-    GpuMesh body, guts, wheel, part[VP_N];
+    GpuMesh body, guts, wheel[2], part[VP_N];
   } husk[VK_N];  // burnt out: bare, rusting metal and ash
   Lod lod[VK_N][2];
   GpuMesh far[VK_N], mids[VK_N], guts[VK_N], lit[VK_N][LT_N], wheel[VK_N][3][3], stop[VK_N][2], helm, plate[CarSigns::PLATES], livery[VK_N][4], crack[VK_N][8], shard[VK_N][8],
@@ -38942,7 +38942,7 @@ struct CarArt {
     }
     CarModel &m = q.m[0];
     husk[k].body.upload(burnt(m.body));
-    husk[k].wheel.upload(burnt(q.w[0][1]));
+    for (int end = 0; end < (honda(k) ? 2 : 1); end++) husk[k].wheel[end].upload(burnt(q.w[end][1]));
     if (!m.guts.i.empty()) husk[k].guts.upload(burnt(m.guts));
     for (int i = 0; i < VP_N; i++)
       if (!m.part[i].i.empty()) husk[k].part[i].upload(burnt(m.part[i]));
@@ -50160,7 +50160,8 @@ static void aftermath(Vehicle &c) {
   const vec3 at = c.at({c.s().half.x * .8f, c.s().cy, 0});
   float in = 0;
   for (int q = 0; q < LZ; q++) in = std::max(in, -c.d[((LX - 1) * LY + 1) * LZ + q].x);
-  if (in > .22f && c.boil == 0 && c.kind != VK_BUS && c.kind != VK_SPORT && c.kind != VK_NSX) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
+  // The mid-engined NSX has its coolant radiator behind the front bumper.
+  if (in > .22f && c.boil == 0 && c.kind != VK_BUS && c.kind != VK_SPORT) c.boil = r.r(16, 30), noiseAt(SX_SPRAY, at, .5f, .7f);
   if (in > .28f && bang > 11 && c.stuck == 0 && r.chance(c.driver == DR_PLAYER ? .22f : .4f)) c.stuck = r.r(4, 12);
 }
 // After the contacts of a tick: health, parts, sound, sparks and the news.
@@ -52868,8 +52869,9 @@ inline void Garage::draw(const Snap &s, const View &vw) {
       if (A.husk[k].guts.n && gone & (1u << VP_HOOD | 1u << VP_TRUNK)) R.inst(&A.husk[k].guts, X, {1, 1, 1, 0}, row);
       for (int i = 0; i < 4; i++)
         if (!(gone >> (VP_WHEEL_FL + i) & 1))
-          R.inst(&A.husk[k].wheel, X * mTrans(CarArt::hub(k, i, o.susp[i]) - vec3{0, sp.wheelR * .12f, 0}) *
-                                       mQuat(qmul(qaxis({1, 0, 0}, i & 1 ? .08f : -.08f), i & 1 ? quat() : qaxis({0, 1, 0}, PI))));
+          R.inst(&A.husk[k].wheel[honda(k) && i > 1],
+                 X * mTrans(CarArt::hub(k, i, o.susp[i]) - vec3{0, axleOf(k, i > 1).R * .12f, 0}) *
+                     mQuat(qmul(qaxis({1, 0, 0}, i & 1 ? .08f : -.08f), i & 1 ? quat() : qaxis({0, 1, 0}, PI))));
       continue;
     }
     const int lv = id >> 4 & 3;
@@ -53029,7 +53031,8 @@ inline void Garage::draw(const Snap &s, const View &vw) {
     vec4 t{d.col.x, d.col.y, d.col.z, 1};
     const int row = d.dent >= 0 && len(d.p - vw.eye) < 45 ? R.defRow(VEH[k].half, VEH[k].cy, gDents.d[d.dent].d) : -1;
     if (i >= VP_WHEEL_FL && i <= VP_WHEEL_RR) {
-      R.inst(&A.wheel[k][0][0], X * mTrans(CarArt::hub(k, i - VP_WHEEL_FL, SUSP_REST)) * mQuat(i & 1 ? quat() : qaxis({0, 1, 0}, PI)));
+      R.inst(&A.wheel[k][honda(k) && i >= VP_WHEEL_RL][0],
+             X * mTrans(CarArt::hub(k, i - VP_WHEEL_FL, SUSP_REST)) * mQuat(i & 1 ? quat() : qaxis({0, 1, 0}, PI)));
       continue;
     }
     if (A.lod[k][0].part[i].n) R.inst(&A.lod[k][0].part[i], X, t, row);
