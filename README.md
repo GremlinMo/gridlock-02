@@ -66,6 +66,19 @@ On Windows and HDR-enabled Linux builds, **HDR output** shows which format Auto 
 
 Press **F3** during play or a replay to check the current resolution, output format and frame times. The graph covers the last 120 frames, with a white line at 16.67 ms (60 FPS). P99 shows the time that 99% of frames fit within. GPU time appears when supported.
 
+## Lott Demolition
+
+Go east along West 47th Street from the starting park. Look for the **Lott Demolition** sign on the north side. Walk up to the bench to pick up a rocket launcher and a chain saw for free.
+
+| Key | Action |
+| --- | --- |
+| 5 | Equip the rocket launcher |
+| 6 | Equip the chain saw |
+| Q or right mouse | Aim |
+| J or left mouse | Fire, or hold to cut |
+
+Try cutting a doorway in a brick wall, then walk through. Wood, metal and masonry respond differently. Repeated hits can bring down smaller buildings. The launcher reloads between shots. The saw's counter shows seconds of fuel.
+
 ## First ride
 
 Press **G** to grab your skateboard, **W** to push and **Space** to ollie. Land a trick or wreck a car, then hit **Z** to watch the replay.
