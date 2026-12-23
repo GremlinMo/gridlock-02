@@ -79972,12 +79972,12 @@ void subLoad(int t) {
   }
   //                level tune decay tone pan send
   const num T[] = {.90, 0, .42, .45, 0, 0,     .62, 0, .40, .55, -.05, .12, .62, 0, .38, .50, .08, .22, .46, 0, .30, .55, .22, .04, .46, 0, .34, .50, -.18, .10, .50, 0, .45, .55, -.38, .30, .66, 0, .42, .40, 0, .16, .52, 0, .36, .42, .10, .55,
-                   .94, -1, .50, .62, 0, .03,  .60, 0, .34, .70, 0, .10,    .62, 0, .30, .62, 0, .18,   .42, 0, .20, .70, .25, 0,  .46, 0, .28, .62, -.2, .06,  .52, 3, .40, .70, .4, .24,  .70, 0, .30, .46, 0, .10, .46, 0, .50, .46, 0, .5,
-                   .86, 0, .55, .22, 0, 0,     .46, 0, .30, .40, .1, .3,    .44, 0, .40, .36, .1, .42,  .36, 0, .26, .40, .3, .10, .34, 0, .40, .36, -.3, .2,   .36, -2, .5, .4, -.5, .6,   .66, 0, .50, .16, 0, .04, .62, 0, .50, .36, 0, .72,
-                   .92, 0, .62, .50, 0, .02,   .66, 0, .36, .62, 0, .16,    .56, 0, .34, .5, .1, .22,   .40, 0, .22, .60, .26, .02, .42, 0, .36, .5, -.2, .1,   .40, 0, .34, .5, .42, .26,  .70, 0, .36, .44, 0, .10, .46, 0, .3, .5, -.1, .42};
+                   .90, -1, .50, .62, 0, .03,  .60, 0, .34, .70, 0, .10,    .62, 0, .30, .62, 0, .18,   .46, 0, .20, .74, .42, .03,  .48, 0, .28, .66, -.36, .10,  .52, 3, .40, .70, .4, .24,  .70, 0, .30, .46, 0, .10, .46, 0, .50, .46, 0, .5,
+                   .82, 0, .52, .26, 0, 0,     .46, 0, .30, .40, .1, .3,    .54, 0, .40, .50, .14, .42,  .52, 0, .26, .66, .42, .16, .50, 0, .40, .60, -.42, .26,   .36, -2, .5, .4, -.5, .6,   .66, 0, .50, .16, 0, .04, .78, 0, .52, .46, 0, .74,
+                   .84, 0, .54, .54, 0, .02,   .74, 0, .36, .68, 0, .18,    .56, 0, .34, .5, .1, .22,   .52, 0, .22, .70, .40, .04, .42, 0, .36, .5, -.2, .1,   .40, 0, .34, .5, .42, .26,  .76, 0, .36, .50, 0, .14, .56, 0, .3, .56, -.1, .46};
   const int kit[] = {1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1};
   //                bpm swing drive reso pump echo room root
-  const num G_[] = {133, .10, .34, .46, .55, .30, .20, 33, 138, .0, .58, .56, .62, .22, .16, 31, 122, .16, .22, .20, .62, .55, .42, 29, 128, .06, .36, .42, .30, .28, .24, 32};
+  const num G_[] = {133, .10, .34, .46, .55, .30, .20, 33, 138, .0, .48, .56, .62, .22, .16, 31, 122, .16, .40, .20, .62, .55, .42, 29, 128, .06, .36, .42, .30, .28, .24, 32};
   for (int i = 0; i < TRACKS; i++) {
     Trk &k = s.trk[i];
     const int a = (t * TRACKS + i) * 6;
@@ -81196,7 +81196,7 @@ vec2 crest(vec2 a){
   vec2 v=(a-vec2(36.8,-7.2))*.091;
   vec2 q=vec2(v.x,v.y*.86);
   float fruit=length(q*vec2(1.+q.y*.06,1.))-.94;
-  float bite=length(v-vec2(1.,.24))-.41;
+  float bite=length(v-vec2(.975,.24))-.48;
   fruit=max(fruit,-bite);
   vec2 b=vec2(abs(v.x),v.y);
   float leaf=min(tooth(b,vec2(.055,1.20),vec2(.055,2.14),.155),tooth(b,vec2(.19,1.18),vec2(.57,1.88),.146));
@@ -81234,11 +81234,22 @@ void main(){
     col+=vec3(.16,.29,.34)*shine(d,.85*ring*ring);
   } else if(kind==4 || kind==5 || kind==6) {
     // Broad wrap light on the fingers and the glow of the screen on the thumb pads.
-    float soft=clamp(.54+.46*dot(N,L),0.,1.);
+    float soft=clamp(.49+.51*dot(N,L),0.,1.);
     float back=pow(max(0.,dot(-N,L)),2.);
     float shadow=1.-.24*(1.-smoothstep(1.,11.,abs(abs(body.x)-74.)))*(1.-smoothstep(1.,12.,abs(body.z)));
     float light=smoothstep(-7.,6.,body.z)*(1.-smoothstep(72.,116.,abs(body.x)));
-    col=c*tint*(.48+.65*soft)*shadow+(1.-soft)*vec3(.073,.016,.008)+light*vec3(.026,.049,.091);
+    col=c*tint*(.37+.78*soft)*shadow+(1.-soft)*vec3(.084,.019,.012);
+    // Gather the light from the nearest strip of glass. Pale maps and bright
+    // wall colours leave a different cast on the hands than the dark player.
+    if(light>.001 && uOpen>.20) {
+      float edge=body.x>0. ? .89 : .11;
+      float here=clamp(.5+body.y/164.,.145,.855);
+      vec3 spill=texture(uGlass,vec2(edge,here-.11)).rgb+texture(uGlass,vec2(edge,here+.11)).rgb
+                +texture(uGlass,vec2(edge,here)).rgb+texture(uGlass,vec2(mix(edge,.5,.5),here)).rgb;
+      float inward=clamp(.46-.54*N.x*sign(body.x),.08,1.);
+      col+=light*smoothstep(.20,.89,uOpen)*(.26+.74*inward)*
+           (vec3(.024,.037,.062)+spill*(.023+.034*uNight));
+    }
     if(kind==6){
       float weave=sin(dot(body,vec3(3.21,.87,1.02)))*sin(dot(body,vec3(.93,-2.61,.14)));
       col=col*(1.+.041*weave)+rim*.11;
@@ -81429,7 +81440,7 @@ struct Stage {
   void draw(GLuint target, float t, float motion, vec2 mouse, float press, const IFone::Frame &f, const GLuint *shots) {
     const int w = road.w, h = road.h;
     panel.draw(f, t, road.tex, shots);
-    const float lift = smooth(0, .28f, motion), open = smooth(.245f, .826f, motion), reach = smooth(.092f, .29f, motion);
+    const float lift = smooth(0, .28f, motion), open = smooth(.245f, .758f, motion), reach = smooth(.092f, .29f, motion);
     const float settle = smooth(.47f, 1, motion), swing = sinf(open * PI);
     mesh.v.clear();
     mesh.i.clear();
@@ -81439,10 +81450,11 @@ struct Stage {
     // of the frame while the left leaf swings through and both hands settle.
     const float x = -37 * (1 - smooth(.15f,.89f,open)) + 42 * (1 - lift) + sinf(t * 1.17f) * .32f;
     const float y = -248 * (1 - lift) - 5 * swing - 2 * settle + .44f * sinf(1.51f * t);
-    const float z = -350 - 58 * (1 - settle) - 41 * swing;
+    // A touch rocks both leaves about the grip. The force depends on where it landed.
+    const float z = -350 - 58 * (1 - settle) - 41 * swing - 1.24f * press;
     const float roll = -.17f * (1 - lift) + .061f * (1 - open) - .077f * swing + .0022f * sinf(.96f * t);
-    const float turn = -.28f * (1 - lift) + .172f * (1 - open) + .23f * swing + .0036f * sinf(1.23f * t);
-    const float pitch = -.46f * (1 - lift) + .105f * (1 - open) + .013f + .003f * cosf(1.24f * t);
+    const float turn = -.28f * (1 - lift) + .172f * (1 - open) + .23f * swing + .0036f * sinf(1.23f * t) + .008f * press * (mouse.x / 360 - 1);
+    const float pitch = -.46f * (1 - lift) + .105f * (1 - open) + .013f + .003f * cosf(1.24f * t) + .006f * press * (mouse.y / 420 - 1);
     mat4 model = mTrans({x, y, z}) * mQuat(qaxis({0,0,1},roll)) * mQuat(qaxis({1,0,0},pitch)) * mQuat(qaxis({0,1,0},turn));
     const float a = w / (float)h;
     mat4 clip = mPersp(2 * atanf(std::max(93.f, 81.f / a) / 350), a, 28, 1200);
@@ -81763,6 +81775,7 @@ struct Shell : Host {
   OS os;
   bool started = false, raised = false, pressed = false, camera = false, shifted = false;
   float motion = 0, t = 0, saveIn = 0, cursorVisible = 0, repeatIn = 0, zoom = 1, yaw = 0, pitch = 0, aspect = 16.f / 9;
+  float touchAge = 1;
   int repeating = 0, forwarding[261] = {};
   vec2 cursor{360,420};
   bool active() const { return raised || motion > 0; }
@@ -82022,6 +82035,7 @@ struct Shell : Host {
     for (int &k : forwarding)
       if (k) os.key(k, false), k = 0;
     pressed = false;
+    touchAge = 1;
     repeating = 0;
     shifted = false;
   }
@@ -82096,13 +82110,18 @@ struct Shell : Host {
       os.power(motion);
       if (raised && os.ready()) {
         cursorVisible -= dt;
+        touchAge = std::min(1.f, touchAge + dt);
         if (in.mx || in.my || in.hit[K_FIRE]) {
           cursorVisible = 2.35f;
           cursor.x = ::clampf(cursor.x + in.mx * 1.16f, 0, 719.99f);
           cursor.y = ::clampf(cursor.y + in.my * 1.16f, 0, 839.99f);
           os.pointer(1, cursor.x, cursor.y);
         }
-        if (!pressed && in.hit[K_FIRE]) os.pointer(0, cursor.x, cursor.y), pressed = true;
+        if (!pressed && in.hit[K_FIRE]) {
+          os.pointer(0, cursor.x, cursor.y);
+          pressed = true;
+          touchAge = 0;
+        }
         if (pressed && !in.down[K_FIRE]) os.pointer(2, cursor.x, cursor.y), pressed = false;
         if (in.hit[K_AIM]) os.key(KEY_BACK, true), os.key(KEY_BACK, false);
         if (repeating && os.wantsText() && (repeatIn -= dt) <= 0) {
@@ -82170,7 +82189,8 @@ struct Shell : Host {
     const Frame &screen = os.draw();
     gallery.capture(stage.road, os);
     vec2 mouse = cursorVisible > 0 || pressed ? cursor : vec2{-200,-200};
-    stage.draw(fb, t, motion, mouse, pressed ? 1.f : 0.f, screen, gallery.photo);
+    const float pulse = ::smooth(0, .032f, touchAge) * (1 - ::smooth(.032f, .174f, touchAge));
+    stage.draw(fb, t, motion, mouse, std::max(pulse, pressed ? .47f : 0.f), screen, gallery.photo);
   }
   void quit() {
     if (!started) return;
