@@ -3066,6 +3066,8 @@ struct Renderer {
   GLuint msFb = 0, msCol = 0, msDep = 0;
   static const int BL = 5;
   Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL];
+  Target previous[7 + BL];
+  int retainFrames = 0;
   vec3 lastEye{1e9f, 0, 0};
   float lastHour = -9, lastT = 0;
   GLuint partVao = 0, partVb = 0, uiVao = 0, uiVb = 0;
@@ -3542,12 +3544,18 @@ struct Renderer {
     t = Target();
   }
   void resize(int w, int h) {
-    if (w == W && h == H) return;
+    if (w == W && h == H) {
+      if (retainFrames && (--retainFrames == 0 || quality != ADAPTIVE || software)) {
+        for (auto &t : previous) freeTarget(t);
+        retainFrames = 0;
+      }
+      return;
+    }
     W = w;
     H = h;
     // One adaptive step down still fits the existing multisample buffers.
     // Use their upper resolution again when detail returns. A deeper drop or
-    // window resize releases them. No second colour or depth buffer is kept.
+    // window resize releases them. There is only one multisample allocation.
     const bool fits = quality == ADAPTIVE && !software && w <= msW && h <= msH &&
                       fabsf(msW * .88f - w) < 1.5f && fabsf(msH * .88f - h) < 1.5f;
     if (!msFb || (!fits && (w != msW || h != msH))) {
@@ -3570,8 +3578,22 @@ struct Renderer {
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
                              0);  // a texture, so the post passes can read depth without a resolve
     }
-    for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
-    for (auto &b : bloom) freeTarget(b);
+    // Hold one adjacent set of post-process targets for a short reversal.
+    // Rebuilding them when the GPU catches up can stall a whole frame.
+    // Bound the extra storage to one 1080p set. Exposure stays continuous.
+    const bool reuse = quality == ADAPTIVE && !software && previous[0].w == w && previous[0].h == h;
+    const bool keep = reuse || (fits && hdr.w == msW && hdr.h == msH && (int64_t)msW * msH <= 1920 * 1080);
+    retainFrames = keep ? 360 : 0;
+    int index = 0;
+    auto rotate = [&](Target &t) {
+      Target &other = previous[index++];
+      if (!reuse) freeTarget(other);
+      if (!keep) freeTarget(t);
+      std::swap(t, other);
+    };
+    for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) rotate(*t);
+    for (auto &b : bloom) rotate(b);
+    if (reuse) return;
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
     hdr = makeTarget(w, h, GL_RGBA16F, false);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
