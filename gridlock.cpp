@@ -75979,14 +75979,18 @@ struct LinuxHDR {
     *this = LinuxHDR();
     peakNits = peak;
   }
+  bool sizeFailed = false;
   bool open(Display *display, X11Window window, int w, int h) {
     if (instance) close();
-    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) {
+    const bool ready = display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window);
+    sizeFailed = false;
+    if (ready && resize(w, h)) {
       XMapWindow(display, child);
       XFlush(display);
       return true;
     }
     close();
+    sizeFailed = ready;  // the device was compatible, but the swapchain or shared frames could not be made
     return false;
   }
   GLuint begin(int w, int h) {
@@ -76094,7 +76098,11 @@ struct DesktopOutput {
       hdr.peakNits = peak = nits("GRIDLOCK_HDR_PEAK", 1000, 250, 10000);
       if (hdr.open(window.dpy, window.win, w, h))
         fprintf(stderr, "Linux HDR10 active, %d x %d, peak %.0f nits.\n", w, h, peak);
-      else
+      else if (hdr.sizeFailed) {
+        failedWidth = w;
+        failedHeight = h;
+        fprintf(stderr, "Could not allocate HDR10 at %d x %d. Using SDR until resized.\n", w, h);
+      } else
         fprintf(stderr, "No compatible HDR10 surface or shared GL/Vulkan device. Using SDR.\n");
     }
     if (!hdr.device) return 0;
