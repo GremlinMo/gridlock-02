@@ -30787,6 +30787,11 @@ struct Tile {
   std::vector<Run> bits;       // where the solids of its wrecked houses are
   std::map<int, Solid> whole;  // and what those were before
   std::set<int> felled;        // which of them lie flat
+  struct LostRail {
+    float height;
+    std::set<int> houses;  // neighbouring collapses can cover the same point
+  };
+  std::map<std::pair<int, int>, LostRail> lostRails;  // local rail, point on it
   std::vector<Old> old;        // how it looked before a blow, for the replay
   int rev = 0, made = 0, farMade = 0, got = 0, gotFar = 0;
   std::atomic<int> redo{0};  // 1: a worker is at it, 2: done
@@ -31269,6 +31274,7 @@ struct World {
     t.bits.clear();
     t.whole.clear();
     t.felled.clear();
+    t.lostRails.clear();
     t.parts.clear();
     for (Tile::Old &o : t.old) {
       o.mesh.free();
@@ -31388,6 +31394,22 @@ struct World {
       }
       if (!down) {
         t.felled.erase(src);
+        for (auto it = t.lostRails.begin(); it != t.lostRails.end();) {
+          auto &lost = it->second;
+          lost.houses.erase(src);
+          if (!lost.houses.empty()) {
+            ++it;
+            continue;
+          }
+          const int i = t.rail0 + it->first.first;
+          bool broken = false;
+          for (int j = t.prop0; j < t.prop0 + t.nprop; ++j) {
+            const Prop &p = props[j];
+            if (p.broken && i >= p.rail0 && i < p.rail0 + p.nrail) broken = true;
+          }
+          if (!broken) rails[i].p[it->first.second].y = lost.height;
+          it = t.lostRails.erase(it);
+        }
         return;
       }
       t.felled.insert(src);
@@ -31395,9 +31417,22 @@ struct World {
       for (const Breach &o : hurt)
         if (o.tile == t.id && o.src == src && o.kind == HK_FELL) b = &o;
       const Wreckage w(*q, b->seed, b->col);
-      for (int i = t.rail0; i < t.rail0 + t.nrail; i++)  // fire escapes and the like have gone with it
-        for (vec3 &p : rails[i].p)
-          if (p.y > w.base + 1.6f && w.inset({p.x, p.z}) > -2.2f) p.y = -1e6f;
+      // Lower only the affected points. Keep the original height until
+      // the last building covering this rail has been restored.
+      for (int i = 0; i < t.nrail; ++i) {
+        auto &points = rails[t.rail0 + i].p;
+        for (int k = 0; k < (int)points.size(); ++k) {
+          vec3 &p = points[k];
+          const auto key = std::make_pair(i, k);
+          auto old = t.lostRails.find(key);
+          const float y = old == t.lostRails.end() ? p.y : old->second.height;
+          if (y <= w.base + 1.6f || w.inset({p.x, p.z}) <= -2.2f) continue;
+          auto &lost = t.lostRails[key];
+          lost.height = y;
+          lost.houses.insert(src);
+          p.y = -1e6f;
+        }
+      }
       build(t, src, w.solids());
       return;
     }
@@ -63727,7 +63762,7 @@ struct Player {
     if (fire && free && fireT <= 0) {
       if (tube && !loaded && hero.ammo[WP_RPG] > 0)
         fireT = .2f;
-      else if (tube ? !loaded : hero.ammo[hero.weapon] <= 0) {
+      else if (hero.ammo[hero.weapon] <= 0 || (tube && !loaded)) {
         snd.play(SX_CLICK, .5f);
         fireT = .35f;
       } else
@@ -81540,7 +81575,10 @@ void Saves::apply(const SaveData &d) {
   sk8.recent.clear();
   W.restore(d.ruins);
   havoc.clear();
-  player.loaded = true;
+  // The first launcher comes loaded. An owned, empty tube must wait
+  // for another pickup before it can reload.
+  player.loaded = !hero.has[WP_RPG] || hero.ammo[WP_RPG] > 0;
+  player.loadT = -1;
   gEnv.hour = d.hour;
   Tally &q = front.tally;
   q = Tally();
