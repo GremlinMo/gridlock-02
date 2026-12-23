@@ -34730,6 +34730,8 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   struct Arm {
     vec3 p[4];
     float r[4];
+    vec3 axis[3]{};
+    float length2[3]{};
   } arm[2];          // the sleeves as the trunk sees them: from inside the chest over the shoulder to the elbow
   Sec trunk[40];     // and the trunk as the sleeves see it
   vec3 trunkN[40];
@@ -34811,7 +34813,11 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   }
   void setArms() {  // call when both sleeves and weld are known
     for (int q = 0; q < 2; q++) {
-      const Arm &A = arm[q];
+      Arm &A = arm[q];
+      for (int i = 0; i < 3; i++) {
+        A.axis[i] = A.p[i + 1] - A.p[i];
+        A.length2[i] = dot(A.axis[i], A.axis[i]);
+      }
       box0[q] = box1[q] = A.p[0];
       for (int i = 0; i < 4; i++) {
         const float r = A.r[i] + weld + .014f;
@@ -34835,9 +34841,9 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   static float armAt(const Arm &A, vec3 p, vec3 &g, float &k) {
     float d = 0;
     for (int i = 0; i < 3; i++) {
-      const vec3 e = A.p[i + 1] - A.p[i];
+      const vec3 e = A.axis[i];
       vec3 q = p - A.p[i];
-      const float t = clampf(dot(q, e) / dot(e, e), 0, 1);
+      const float t = clampf(dot(q, e) / A.length2[i], 0, 1);
       q -= e * t;
       const float l = len(q), x = l - lerp(A.r[i], A.r[i + 1], t), kk = i < 2 ? 1.f : 1 - smooth(.0f, .55f, t);
       const vec3 n = l > 1e-6f ? q / l : vec3{0, 1, 0};
@@ -34877,34 +34883,41 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     const int o0 = joins == 1 ? 0 : side, o1 = joins == 1 ? 2 : side + 1;
     vec3 q = p, G = n;
     float deep = 9, other = 0, own0 = 0;
+    // The overlap test and the first projection sample the same point.
+    // Reuse both distances and their normals until the point moves.
+    struct Sample { vec3 g; float d, k; } own{}, contact[2]{};
     for (int it = 0; it < 8; it++) {
-      vec3 own = n0;
-      float F = 0, k_;
-      if (it) F = (joins == 1 ? trunkAt(q, own) : armAt(arm[side], q, own, k_)) - own0 * (1 - smooth(level0, level1, other));  // folds and bulges level out towards the join
-      G = own;
+      float F = 0;
+      if (it) {
+        if (it > 1) own.d = joins == 1 ? trunkAt(q, own.g) : armAt(arm[side], q, own.g, own.k);
+        F = own.d - own0 * (1 - smooth(level0, level1, other));  // folds and bulges level out towards the join
+        G = own.g;
+      }
       other = 0;
       for (int o = o0; o < o1; o++) {
-        vec3 g, g_;
-        float k = 1, d;
+        Sample &touch = contact[o];
+        float k;
         if (joins == 1) {
           if (clear(o, q)) continue;
-          d = armAt(arm[o], q, g, k);
+          if (it != 1) touch.d = armAt(arm[o], q, touch.g, touch.k);
+          k = touch.k;
         } else {
-          d = trunkAt(q, g);
-          if (d >= weld + .003f + F) continue;
-          armAt(arm[side], q, g_, k);
+          if (it != 1) touch.d = trunkAt(q, touch.g);
+          if (touch.d >= weld + .003f + F) continue;
+          if (!it) own.d = armAt(arm[side], q, own.g, own.k);
+          k = own.k;
         }
-        const float K = weld * k + .003f, h = clampf(.5f + .5f * (F - d) / K, 0, 1);
-        if (!it) deep = std::min(deep, (d + .004f) / (K + .010f));
-        F = lerp(F, d, h) - K * h * (1 - h);
-        G = lerp(G, g, h);
+        const float K = weld * k + .003f, h = clampf(.5f + .5f * (F - touch.d) / K, 0, 1);
+        if (!it) deep = std::min(deep, (touch.d + .004f) / (K + .010f));
+        F = lerp(F, touch.d, h) - K * h * (1 - h);
+        G = lerp(G, touch.g, h);
         other = std::max(other, h);
       }
       if (!it) {
         if (F > -1e-5f) return;
         if (deep < dive0) break;
-        vec3 g;
-        own0 = joins == 1 ? trunkAt(p0, g) : armAt(arm[side], p0, g, k_);
+        if (joins == 1) own.d = trunkAt(p0, own.g);
+        own0 = own.d;
         continue;
       }
       if (fabsf(F) < 3e-4f) break;
@@ -35059,20 +35072,36 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     if (bent) std::fill(soft, soft + n * w, 0.f);
     auto even = [&](auto *q, int j, int i) { return (q[j * w + (i ? i - 1 : seg - 1)] + q[j * w + (i + 1) % seg] + q[std::max(0, j - 1) * w + i] + q[std::min(n - 1, j + 1) * w + i]) * .25f; };
     auto apart = [&](int most) {
-      for (int it = 0; it < most; it++) {
+      // A spacing correction can only change its two neighbouring gaps.
+      // Keep the order of the forward sweep, and skip rows already settled.
+      vec3 dir[ROWS];
+      float least[ROWS];
+      bool active[ROWS]{};
+      for (int j = 0; j + 1 < n; ++j) {
+        const vec3 way = s[j + 1].c - s[j].c;
+        const float l = len(way);
+        dir[j] = l < 1e-5f ? vec3{} : way / l;
+        least[j] = l < 1e-5f ? 0.f : std::min(.0012f, l * .3f);
+        active[j] = l >= 1e-5f;
+      }
+      for (int it = 0; it < most; ++it) {
         bool any = false;
-        for (int j = 0; j + 1 < n; j++) {
-          const vec3 way = s[j + 1].c - s[j].c;
-          const float l = len(way);
-          if (l < 1e-5f) continue;
-          const vec3 d = way / l;
-          const float least = std::min(.0012f, l * .3f);
-          for (int i = 0; i < seg; i++) {
-            const float gap = dot(P[(j + 1) * w + i] - P[j * w + i], d);
-            if (gap > least - 1e-5f) continue;
-            const vec3 m = d * ((least - gap) * .5f);
-            P[j * w + i] -= m, P[(j + 1) * w + i] += m, any = true;
+        for (int j = 0; j + 1 < n; ++j) {
+          if (!active[j]) continue;
+          active[j] = false;
+          for (int i = 0; i < seg; ++i) {
+            const float gap = dot(P[(j + 1) * w + i] - P[j * w + i], dir[j]);
+            if (gap > least[j] - 1e-5f) continue;
+            const vec3 m = dir[j] * ((least[j] - gap) * .5f);
+            P[j * w + i] -= m;
+            P[(j + 1) * w + i] += m;
             soft[j * w + i] = soft[(j + 1) * w + i] = 1;
+            active[j] = true;
+          }
+          if (active[j]) {
+            if (j) active[j - 1] = true;
+            active[j + 1] = true;
+            any = true;
           }
         }
         if (!any) break;
