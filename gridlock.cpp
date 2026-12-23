@@ -74224,29 +74224,32 @@ in vec2 vU; flat in vec4 vK; in vec4 vC; flat in vec4 vD; layout(location=0) out
 uniform sampler2D uTex; uniform float uPx; uniform float uT;
 float cov(float d){ return clamp(d/uPx+.5,0.,1.); }
 float box(vec2 p,vec2 h,float r){ vec2 q=abs(p)-h+r; return r-length(max(q,0.))-min(max(q.x,q.y),0.); }
+// smoothstep is undefined unless its first edge is the smaller one: this is the falling kind, 1 below lo and 0 above hi, also when lo==hi
+float fall(float hi,float lo,float x){ float t=clamp((hi-x)/max(hi-lo,1e-6),0.,1.); return t*t*(3.-2.*t); }
+float sq(float x){ return x*x; }                          // pow is undefined below 0
 float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vn(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 vec2 rot(vec2 p,float a){ float c=cos(a),s=sin(a); return vec2(p.x*c-p.y*s,p.x*s+p.y*c); }
 // ---- wallpapers: p in screen units, t seconds, e how loud the music is, A and B the two colours of the palette ----
 vec3 silk(vec2 p,float t,float e,vec3 A,vec3 B){           // one endless ribbon folding over itself
-  vec2 q=(p-vec2(360,420))/420.; q=rot(q,-.5); vec3 c=mix(vec3(.022,.02,.045),B*.16,smoothstep(1.3,-.6,length(q-vec2(-.5,-.6))));
+  vec2 q=(p-vec2(360,420))/420.; q=rot(q,-.5); vec3 c=mix(vec3(.022,.02,.045),B*.16,fall(1.3,-.6,length(q-vec2(-.5,-.6))));
   for(int i=0;i<7;i++){
     float f=float(i),x=q.x*(1.1+.09*f)+f*.21,y=q.y-.34*sin(x*1.5+t*.21+f*.33)-.13*sin(x*3.1-t*.17+f*.8)*(1.+e*.8)-(f-3.)*.105;
-    float tw=sin(x*1.2+t*.16+f*.42),w=.055+.15*abs(tw),d=y/w,m=smoothstep(1.,1.-uPx/(420.*w)*1.6,abs(d));
+    float tw=sin(x*1.2+t*.16+f*.42),w=.055+.15*abs(tw),d=y/w,m=fall(1.,1.-uPx/(420.*w)*1.6,abs(d));
     float n=sqrt(max(0.,1.-d*d*.92)),l=.16+.84*pow(clamp(n*.62+d*.42*sign(tw)+.1,0.,1.),1.6),s=pow(clamp(1.-abs(d-.42*sign(tw))*1.7,0.,1.),7.);
     vec3 k=mix(B,A,smoothstep(-1.1,1.1,sin(f*.62+x*.9+t*.1)))*l*(tw>0.?1.:.62)+vec3(1.,.95,.85)*s*(.34+.5*e);
-    c=mix(c*(1.-.5*smoothstep(1.7,.9,abs(d+.22))),k,m*.97);
+    c=mix(c*(1.-.5*fall(1.7,.9,abs(d+.22))),k,m*.97);
   }
   return c;
 }
 vec3 rush(vec2 p,float t,float e,vec3 A,vec3 B){           // tail lights and head lights, shutter left open
   vec2 q=vec2((p.x-430.)/420.,(p.y-300.)/420.); vec3 c=mix(vec3(.05,.035,.09),vec3(.012,.012,.026),smoothstep(-.7,.5,q.y))+B*.22*exp(-5.*abs(q.y))*exp(-1.1*q.x*q.x);
   if(q.y<0.){ float x=q.x*7.+20.,b=floor(x),h=.10+.42*h1(vec2(b,3.))*exp(-.05*(b-20.)*(b-20.)); if(-q.y<h){ vec2 g=vec2(fract(x)*5.,-q.y*44.),i=floor(g); c=vec3(.018,.018,.032)+.0*c; c+=step(.62,h1(i+b*7.))*step(.2,fract(g.x))*step(.35,fract(g.y))*mix(A,vec3(1.,.86,.6),.5)*(.18+.3*h1(i+b)); } }
-  else { float z=1./(q.y+.035),x=(q.x+.018*z*sin(z*.16+t*.05))*z; c+=vec3(.03,.028,.04)*smoothstep(.02,.5,q.y);
+  else { float z=1./(q.y+.035),x=(q.x+.018*z*sin(z*.16+t*.05))*z; c+=mix(A,B,.6)*.10*exp(-q.y*5.)+vec3(.03,.028,.04)*smoothstep(.02,.5,q.y);
     for(int i=0;i<12;i++){ float f=float(i),s=f<6.?-1.:1.,l=s*(.42+.36*floor(mod(f,6.)/2.))+.07*(mod(f,2.)*2.-1.)+.02*sin(z*.3+f);
       float v=t*(1.6+.5*h1(vec2(f,1.)))*s,u=z*.12*(1.+.0*f)+v*.5,on=smoothstep(.25,.6,vn(vec2(u*1.7,f*9.))),d=abs(x-l),w=.012+.010*z*uPx*.12;
-      c+=(s<0.?mix(vec3(1.,.09,.05),A,.25):vec3(1.,.93,.78))*on*(w/(d*d*14.+w))*.085*(1.+e)*smoothstep(26.,3.,z); } }
+      c+=(s<0.?mix(vec3(1.,.09,.05),A,.25):vec3(1.,.93,.78))*on*(.13*w/(d*d*14.+w)+.62*w*w/(d*d+w*w))*(1.+e)*fall(26.,2.,z); } }
   return c;
 }
 vec3 relief(vec2 p,float t,float e,vec3 A,vec3 B){         // a surveyor's map of somewhere that will not hold still
@@ -74256,27 +74259,27 @@ vec3 relief(vec2 p,float t,float e,vec3 A,vec3 B){         // a surveyor's map o
   vec2 r=abs(fract(p/90.)-.5)*90.; return c+A*.05*step(44.4,max(r.x,r.y));
 }
 vec3 glass(vec2 p,float t,float e,vec3 A,vec3 B){          // the city through a wet window
-  vec2 q=p/110.; vec2 off=vec2(0); float wet=0.;
+  vec2 q=p/110.; vec2 off=vec2(0); float wet=0.,glint=0.;
   for(int i=0;i<3;i++){ float s=1.+float(i)*.8; vec2 g=q*s*vec2(1.,.62)+vec2(float(i)*3.7,0.); float col=h1(vec2(floor(g.x),float(i)));
     g.y-=t*(.05+.09*col)*(i==2?0.:1.); vec2 d=floor(g),f=fract(g)-.5; float r=h1(d+float(i)*17.); vec2 a=vec2((r-.5)*.55+.06*sin(g.y*5.+r*9.),(fract(r*7.)-.5)*.5); float z=(.07+.13*fract(r*31.))*step(.35,fract(r*91.));
-    vec2 k=(f-a)*vec2(1.,1.55); float m=smoothstep(z,z*.6,length(k)); off+=m*k/max(z,.01)*.85; wet=max(wet,m); float tr=smoothstep(.035,.0,abs(f.x-a.x))*step(f.y,a.y)*step(.35,fract(r*91.))*smoothstep(-.5,a.y,f.y)*(i==2?0.:1.); wet=max(wet,tr*.45); off.x+=tr*.2; }
-  vec2 v=p+off*170.; vec3 c=mix(vec3(.016,.018,.04),B*.24,v.y/900.); float bl=wet>.3?.6:1.;
+    vec2 k=(f-a)*vec2(1.,1.55); float m=fall(z,z*.6,length(k)); off+=m*k/max(z,.01)*.85; wet=max(wet,m); glint=max(glint,m*fall(.5,.1,length(k/max(z,.01)-vec2(-.34,-.42)))); float tr=fall(.035,.0,abs(f.x-a.x))*step(f.y,a.y)*step(.35,fract(r*91.))*smoothstep(-.5,a.y,f.y)*(i==2?0.:1.); wet=max(wet,tr*.45); off.x+=tr*.2; }
+  vec2 v=p+off*170.; vec3 c=mix(vec3(.020,.024,.055)+A*.03,B*.42+A*.07,clamp(v.y/900.,0.,1.)); float bl=wet>.3?.6:1.;
   for(int i=0;i<22;i++){ float f=float(i); vec2 a=vec2(h1(vec2(f,2.))*840.-60.+14.*sin(t*.1+f),190.+600.*pow(h1(vec2(f,5.)),.8)); float r=(26.+46.*h1(vec2(f,7.)))*bl,d=length(v-a); vec3 k=h1(vec2(f,9.))<.45?A:h1(vec2(f,9.))<.7?B:h1(vec2(f,9.))<.86?vec3(1.,.2,.12):vec3(1.,.9,.7);
-    c+=k*(smoothstep(r,r*.82,d)*.13+smoothstep(r,r-3.,d)*smoothstep(r-9.,r-2.,d)*.08)*(.75+.35*sin(t*.35+f*2.))*(1.+e)*(wet>.3?1.8:1.); }
-  return c+wet*.05*smoothstep(.1,.9,-off.y);
+    c+=k*(fall(r,r*.82,d)*.30+fall(r,r-3.,d)*smoothstep(r-9.,r-2.,d)*.16)*(.75+.35*sin(t*.35+f*2.))*(1.+e)*(wet>.3?1.8:1.); }
+  return c+wet*vec3(.05,.055,.07)+glint*vec3(.62,.66,.74);
 }
 vec3 hide(vec2 p,float t,float e,vec3 A,vec3 B){           // the skin of a very large pineapple
   vec2 q=(p-vec2(360,420))/420.; float b=sqrt(max(0.,1.-q.x*q.x*.55)); vec2 u=vec2(asin(clamp(q.x*.74,-1.,1.))*1.35+t*.018,q.y+t*.012)*3.4; vec2 g=rot(u,.785398)*1.06,i=floor(g),f=fract(g)-.5;
-  float w=.5+.5*sin(i.x*.7-i.y*.9+t*.8),d=max(abs(f.x),abs(f.y)),s=smoothstep(.5,.40,d),h=(1.-d*2.)*(.8+.5*w*(1.+e)); vec2 n=-sign(f)*vec2(step(abs(f.y),abs(f.x)),step(abs(f.x),abs(f.y))); vec2 m=mix(n,-f*2.,.55);
+  float w=.5+.5*sin(i.x*.7-i.y*.9+t*.8),d=max(abs(f.x),abs(f.y)),s=fall(.5,.40,d),h=(1.-d*2.)*(.8+.5*w*(1.+e)); vec2 n=-sign(f)*vec2(step(abs(f.y),abs(f.x)),step(abs(f.x),abs(f.y))); vec2 m=mix(n,-f*2.,.55);
   float l=clamp(.42+.62*dot(rot(m,-.785398),normalize(vec2(-.55,-.8)))*(-1.)+.18*w,0.,1.3); vec3 k=mix(mix(B*.35,A,.22+.78*l),vec3(1.,.93,.66),pow(max(0.,l-.72),1.4)*1.2);
-  float eye=smoothstep(.13,.10,length(f)),ring=smoothstep(.025,.0,abs(length(f)-.15)); k=mix(k,B*.4,eye*.8); k+=vec3(1.,.9,.6)*ring*.16; k*=.35+.65*s; k=mix(B*.10,k,s*.92+.08);
+  float eye=fall(.13,.10,length(f)),ring=fall(.025,.0,abs(length(f)-.15)); k=mix(k,B*.4,eye*.8); k+=vec3(1.,.9,.6)*ring*.16; k*=.35+.65*s; k=mix(B*.10,k,s*.92+.08);
   return k*(.25+.75*b*b)*(1.-.35*smoothstep(.4,1.2,abs(q.y)));
 }
 vec3 skyline(vec2 p,float t,float hr,vec3 A,vec3 B){       // follows the clock: hr is the hour of the day
-  float day=smoothstep(5.5,8.,hr)*smoothstep(20.,17.5,hr),dusk=exp(-pow((hr-6.7)/1.1,2.))+exp(-pow((hr-18.8)/1.3,2.)); float y=p.y/840.;
+  float day=smoothstep(5.5,8.,hr)*fall(20.,17.5,hr),dusk=exp(-sq((hr-6.7)/1.1))+exp(-sq((hr-18.8)/1.3)); float y=p.y/840.;
   vec3 c=mix(mix(vec3(.012,.016,.05),vec3(.05,.05,.13),y),mix(vec3(.16,.40,.72),vec3(.72,.84,.92),y),day); c=mix(c,mix(B*.55,A*1.05,smoothstep(.12,.72,y)),clamp(dusk,0.,1.)*.88);
-  float a=(hr-6.)/12.*3.14159; vec2 s=vec2(360.-300.*cos(a),470.-330.*sin(a)); if(sin(a)<0.){ s=vec2(360.+300.*cos(a),470.+330.*sin(a)); } float d=length(p-s); bool moon=sin(a)<0.; c+=moon?vec3(.92,.94,1.)*smoothstep(27.,25.5,d)*smoothstep(20.,23.,length(p-s-vec2(11,-8)))+vec3(.2,.24,.4)*exp(-d*.013)*.4:vec3(1.,.93,.75)*(smoothstep(34.,32.,d)+.5*exp(-d*.012));
-  c+=step(.9975,h1(floor(p/2.6)))*(1.-day)*(.4+.6*sin(t+p.x))*smoothstep(.7,.2,y)*(1.-dusk); c=mix(c,mix(vec3(1),A,.3*dusk),smoothstep(.52,.95,fbm(p/vec2(230,64)+vec2(t*.02,3.)))*(.10+.45*day)*smoothstep(.75,.3,y));
+  float a=(hr-6.)/12.*3.14159; vec2 s=vec2(360.-300.*cos(a),470.-330.*sin(a)); if(sin(a)<0.){ s=vec2(360.+300.*cos(a),470.+330.*sin(a)); } float d=length(p-s); bool moon=sin(a)<0.; c+=moon?vec3(.92,.94,1.)*fall(27.,25.5,d)*smoothstep(20.,23.,length(p-s-vec2(11,-8)))+vec3(.2,.24,.4)*exp(-d*.013)*.4:vec3(1.,.93,.75)*(fall(34.,32.,d)+.5*exp(-d*.012));
+  c+=step(.9975,h1(floor(p/2.6)))*(1.-day)*(.4+.6*sin(t+p.x))*fall(.7,.2,y)*(1.-dusk); c=mix(c,mix(vec3(1),A,.3*dusk),smoothstep(.52,.95,fbm(p/vec2(230,64)+vec2(t*.02,3.)))*(.10+.45*day)*fall(.75,.3,y));
   for(int i=0;i<4;i++){ float f=float(i),x=(p.x+t*(1.5+f*2.2)+f*331.)/(46.+f*17.),b=floor(x),r=h1(vec2(b,f+2.)),h=(120.+230.*r*r+(4.-f)*62.)*(r>.93?1.35:1.),top=840.-h; float u=fract(x); if(r>.6&&(u<.16||u>.84)) top+=26.+40.*fract(r*9.); if(r>.86) top-=60.*max(0.,1.-abs(u-.5)*9.);
     if(p.y>top){ vec3 k=mix(mix(vec3(.05,.055,.12),vec3(.012,.013,.03),f/3.),mix(vec3(.60,.68,.76),vec3(.20,.24,.30),f/3.),day); k=mix(k,mix(B*.42,vec3(.05,.03,.07),f/3.),clamp(dusk,0.,1.)*.7); vec2 g=vec2(u*(6.+f),(p.y-top)/(9.+f*2.)),j=floor(g),z=fract(g); float on=step(.55+.35*day,h1(j+vec2(b*13.,f*7.)+floor(t*.05+h1(j)*3.))); k+=on*step(.25,z.x)*step(.3,z.y)*step(1.,g.y)*mix(vec3(1.,.80,.45),A,.35*h1(j.yx+b))*(.5-.38*day)*(.45+.18*f); c=k; } }
   return c;
@@ -74287,14 +74290,14 @@ void main(){
   else if(k==1){ float d=vK.z-texture(uTex,vU).r*vK.y; a=vK.w>0.?smoothstep(-vK.w,vK.w*.5,d):cov(d); }
   else if(k==2) a=cov(box(vU,vK.yz,vK.w));
   else if(k==3){ float d=box(vU,vK.yz,vK.w); a=cov(d)*(1.-cov(d-x*64.)); }
-  else if(k==4){ float s=x*256.; a=smoothstep(-s,s,box(vU,vK.yz,vK.w)); }
+  else if(k==4){ float s=max(x*256.,1e-4); a=smoothstep(-s,s,box(vU,vK.yz,vK.w)); }
   else if(k==5){ float r=length(vU),d=vK.z-abs(r-vK.y),s=x*8.; if(s<6.28){ float q=mod(atan(vU.y,vU.x)-vK.w,6.2831853); vec2 e0=vec2(cos(vK.w),sin(vK.w))*vK.y,e1=vec2(cos(vK.w+s),sin(vK.w+s))*vK.y; if(q>s) d=vK.z-min(length(vU-e0),length(vU-e1)); } a=cov(d); }
   else if(k==6){ a=cov(box((vU*2.-1.)*vK.yz,vK.yz,vK.w)); vec2 q=mix(vD.xy,vD.zw,vU); vec3 t=texture(uTex,vec2(q.x,1.-q.y)).rgb; int f=int(x*16.+.5); float l=dot(t,vec3(.3,.59,.11)); vec2 v=vU-.5;
     if(f==1) t=vec3(smoothstep(.04,.92,l))*vec3(1.02,1.,.97); else if(f==2){ t=mix(vec3(l),t,1.25); t=mix(t*vec3(.75,.85,1.15),t*vec3(1.22,1.03,.72),smoothstep(.1,.8,l)); t*=1.12-1.1*dot(v,v); } else if(f==3){ t=mix(vec3(l),t,.55)*vec3(1.05,1.12,.92)+vec3(.05,.035,.02); t*=1.-1.0*dot(v,v); } else if(f==4){ t=mix(vec3(.08,.02,.22),mix(vec3(.95,.18,.35),vec3(1.,.86,.36),smoothstep(.45,.95,l)),smoothstep(.05,.6,l)); }
     c.rgb*=t; }
   else if(k==7){ float r=clamp(1.-length(vU),0.,1.); a=pow(r,vK.y); }
   else if(k==8){ int w=int(vK.y+.5); float t=vK.z,e=vK.w; vec3 A=vC.rgb,B=vD.rgb,q=w==0?silk(vU,t,e,A,B):w==1?rush(vU,t,e,A,B):w==2?relief(vU,t,e,A,B):w==3?glass(vU,t,e,A,B):w==4?hide(vU,t,e,A,B):skyline(vU,t,e,A,B); c=vec4(q+(h1(gl_FragCoord.xy)-.5)/255.,vC.a); }
-  else if(k==9){ vec2 g=vU/vK.yz,i=floor(g),f=fract(g),e=fwidth(g); vec2 m=smoothstep(vec2(.18,.24)-e*.5,vec2(.18,.24)+e*.5,f)*smoothstep(vec2(.82,.80)+e*.5,vec2(.82,.80)-e*.5,f); float s=m.x*m.y,q=smoothstep(.75,.35,max(e.x,e.y)); s=mix(.34,s,q); float on=step(h1(i+floor(x*997.)),vK.w); vec3 dark=mix(c.rgb*.42,vec3(.20,.27,.36),.55); c.rgb=mix(c.rgb,mix(dark,vD.rgb*(.75+.4*h1(i.yx)),on*vD.a),s*step(0.,g.y)); c.rgb*=1.-.10*step(f.y,.07)*q; }
+  else if(k==9){ vec2 g=vU/vK.yz,i=floor(g),f=fract(g),e=max(fwidth(g),1e-5); vec2 m=smoothstep(vec2(.18,.24)-e*.5,vec2(.18,.24)+e*.5,f)*(1.-smoothstep(vec2(.82,.80)-e*.5,vec2(.82,.80)+e*.5,f)); float s=m.x*m.y,q=fall(.75,.35,max(e.x,e.y)); s=mix(.34,s,q); float on=step(h1(i+floor(x*997.)),vK.w); vec3 dark=mix(c.rgb*.42,vec3(.20,.27,.36),.55); c.rgb=mix(c.rgb,mix(dark,vD.rgb*(.75+.4*h1(i.yx)),on*vD.a),s*step(0.,g.y)); c.rgb*=1.-.10*step(f.y,.07)*q; }
   else if(k==10){ vec2 q=vU*.16; float w=vn(q*1.7+vec2(vK.y*.5,vK.y*.2))+vn(q*3.9-vec2(vK.y*.3,vK.y*.4))*.5; c.rgb*=.80+.28*w; c.rgb+=vD.rgb*smoothstep(1.12,1.32,w)*.55; }
   else if(k==11){ vec2 g=vU*vec2(2.,4.); int cx=int(g.x),cy=int(g.y),n=cy*2+cx; vec2 f=(fract(g)-.5); int b=int(vK.y+.5); float r=vK.z; a=float((b>>n)&1)*clamp((r-length(f*vec2(1.,1.)))*vK.w/uPx+.5,0.,1.); }
   else if(k==12){ c.rgb*=.90+.12*h1(floor(vU*3.))+.10*(vn(vU*.35)-.5); }
@@ -75142,8 +75145,25 @@ void pineapple(num x, num y, num s, int c0 = 0xffd23f, int c1 = 0xe8781c, int gr
 
 // ---- the boot sequence: a Moebius strip in braille, 256 colours, shaded ----
 const int DW = 240, DH = 280, BC = 120, BR = 70;  // dots, then cells of 2 x 4 dots
-Vec<num> dotZ, dotL, dotH, dotS;
-Vec<num> floorS;
+const int NU = 880, NV = 84;                      // points along the band and across it
+const num HALFW = .38;
+// Finding out which point of the band shows in a dot takes 74000 points, colouring takes a sixth of that. So first everything is
+// placed, which is linear across the band and cheap, then only what is in front is lit. What never moves is worked out once.
+Vec<num> dotZ, dotL, dotH, dotS;            // of each dot: how near, how light, hue, saturation
+Vec<int> dotI;                              // the point of the band in it, or -1
+Vec<num> floorS;                            // where the band's shadow falls
+Vec<num> bandC, bandS, bandV;               // cosine and sine along the band, the place across it
+Vec<num> colF, colD, colC, colS;            // of each slice: how far along, how fast it turns, cosine and sine of its angle
+Vec<int> colInk, rowInk;                    // which texel of the letters: along, on either side, and across
+Vec<num> floorF, floorH;                    // the floor's dots
+Vec<int> floorG;
+struct Ink {
+  int q = 0, i = 0, at = 0;
+  num v = 0;
+  bool on = false;
+};
+Vec<Ink> inks;                              // the dots of the two lines of lettering, with their shadows
+Vec<num> sweepL, hueC, hueS, darkL;
 int cube(num v) {  // the steps of the terminal's 6 x 6 x 6 colours
   return v < .19 ? 0 : v < .45 ? 95 : v < .61 ? 135 : v < .765 ? 175 : v < .92 ? 215 : 255;
 }
@@ -75151,103 +75171,155 @@ int term256(num h, num s, num v) {
   const int c = hsv(h, s, v);
   return (cube((c >> 16) / 255.0) << 16) | (cube(((c >> 8) & 255) / 255.0) << 8) | cube((c & 255) / 255.0);
 }
-bool inkAt(const Str &s, num u, num v, num w) {  // is there a letter here? u in ems along the line, v 0..1 from the top of the capitals to the baseline
+int inkCol(const Str &s, num u) {  // the column of the letters' picture that is u ems along the line, or -1
   const int n = len(s);
   num x = u;
   for (int i = 0; i < n; i++) {
     const GlyphAt &g = glyphs[glyphOf(ord(s, i))];
     if (x < g.adv) {
-      const int px = int(GX + x * EM), py = int(GY - (.70 - v * .70) * EM);
-      if (py < 0 || py >= CELLH || px < 0 || px >= CELL) return false;
-      return ATLAS.px[(g.y + py) * AW + g.x + px] / 255.0 * SPREAD < w;
+      const int px = int(GX + x * EM);
+      return px < 0 || px >= CELL ? -1 : g.y * AW + g.x + px;
     }
     x -= g.adv;
   }
-  return false;
+  return -1;
+}
+int inkRow(num v) {  // and the row: v 0..1 from the top of the capitals to the baseline
+  const int py = int(GY - (.70 - v * .70) * EM);
+  return py < 0 || py >= CELLH ? -1 : py * AW;
+}
+bool inkAt(const Str &s, num u, num v, num w) {  // is there a letter here?
+  const int a = inkCol(s, u), b = inkRow(v);
+  return a >= 0 && b >= 0 && ATLAS.px[a + b] / 255.0 * SPREAD < w;
 }
 void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
   // The half turn is not spread evenly: most of the band stands up and the twist is one clear fold that travels across the front.
   const num yaw = t * 1.15, pit = .46 + .12 * sin(t * .9), fold = PI * .5 - yaw + 1.35 - t * .80, h0 = 1.22 + .16 * sin(t * 1.3), ca = cos(yaw), sa = sin(yaw), cb = cos(pit), sb = sin(pit);
   const Str words = "OMINOUS INDUSTRIES \204 ";
   const num W = tw(words, 1), la = t * 2.0, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
-  const num ll = sqrt(lx * lx + ly * ly + lz * lz);
-  const int NU = 880, NV = 84;
+  const num ll = sqrt(lx * lx + ly * ly + lz * lz), sx = lx / ly, sz = lz / ly;
   for (int i = 0; i < NU; i++) {
-    const num u = TAU * i / NU, cu = cos(u), su = sin(u), f = fmod((u - fold) / TAU + 40.5, 1), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), hd = .5 * (.22 + .78 * 6 * q0 * (1 - q0) / .46), ch = cos(h), sh = sin(h);
+    const num cu = bandC[i], su = bandS[i], f = fmod((TAU * i / NU - fold) / TAU + 40.5, 1), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), ch = cos(h), sh = sin(h);
+    colF[i] = f;
+    colD[i] = .5 * (.22 + .78 * 6 * q0 * (1 - q0) / .46);
+    colC[i] = ch;
+    colS[i] = sh;
+    // the middle of the slice and the way across it, both already turned
+    const num x0 = cu * ca - su * sa, z1 = cu * sa + su * ca, y0 = z1 * sb, z0 = z1 * cb;
+    const num xv = ch * x0, zv1 = ch * z1, yv = sh * cb + zv1 * sb, zv = zv1 * cb - sh * sb;
     for (int j = 0; j < NV; j++) {
-      const num v = ((j + .5) / NV * 2 - 1) * .38, r = 1 + v * ch;
-      const num x = r * cu, y = v * sh, z = r * su;
-      // tangents along and across, then the normal
-      const num ax = -r * su - v * hd * sh * cu, ay = v * hd * ch, az = r * cu - v * hd * sh * su, bx = ch * cu, by = sh, bz = ch * su;
-      num nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-      const num nl = 1 / sqrt(nx * nx + ny * ny + nz * nz);
-      nx *= nl;
-      ny *= nl;
-      nz *= nl;
-      // turn
-      const num x1 = x * ca - z * sa, z1 = x * sa + z * ca, y2 = y * cb + z1 * sb, z2 = -y * sb + z1 * cb;
-      const num mx = nx * ca - nz * sa, mz = nx * sa + nz * ca, my2 = ny * cb + mz * sb, mz2 = -ny * sb + mz * cb;
-      const num k = 3.6 / (3.6 - z2), px = cx + x1 * scale * k, py = cy - y2 * scale * k;
-      const int ix = int(px), iy = int(py);
-      // its shadow on the floor
-      const num fy = -1.02, s = (y2 - fy) / ly, fx = x1 - lx * s, fz = z2 - lz * s;
-      const int gx = int((fx + 2.4) * 20), gz = int((fz + 2.4) * 20);
-      if (gx >= 0 && gx < 96 && gz >= 0 && gz < 96) floorS[gz * 96 + gx] = 1;
+      const num v = bandV[j], z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
+      const int ix = int(cx + (x0 + v * xv) * k), iy = int(cy - (y0 + v * yv) * k);
       if (ix < 0 || iy < 0 || ix >= DW || iy >= DH) continue;
       const int q = iy * DW + ix;
-      if (z2 <= dotZ[q]) continue;
-      dotZ[q] = z2;
-      const num sg = mz2 < 0 ? -1 : 1;
-      num l = (mx * lx + my2 * ly + mz2 * lz) * sg / ll;
-      const num hv = (mx * lx / ll + my2 * ly / ll + mz2 * (lz / ll + 1)) * sg, hn = sqrt((lx * lx + ly * ly) / ll / ll + (lz / ll + 1) * (lz / ll + 1)), sp = pow(fmax(0, hv / hn), 34);
-      const num rim = pow(1 - fabs(mz2), 3) * .30, e = fabs(v) / .38;
-      num b = .10 + .70 * fmax(0, l) + rim + (e > .92 ? .42 : 0);
-      // One side: a second lap comes back on what looked like the other face. Colours and words need two laps to close.
-      const num lap = f + (sg < 0 ? 1 : 0), w = fmod(lap * W * 1.5 + t * 1.2, W);
-      const bool letter = e < .60 && inkAt(words, w, -v * sg / .23 * .5 + .5, .075);
-      if (letter) b = b * .22;
-      dotL[q] = (b + sp * .9) * bright;
-      dotH[q] = lap * .5 + t * .12;
-      dotS[q] = letter ? .3 : clamp(1 - sp * 1.2, .05, 1);
+      if (z <= dotZ[q]) continue;
+      dotZ[q] = z;
+      dotI[q] = i * 128 + j;
+    }
+    if (i & 1) continue;  // its shadow on the floor, whose squares are much larger
+    for (int j = 1; j < NV; j += 3) {
+      const num v = bandV[j], s = y0 + v * yv + 1.02;
+      const int gx = int((x0 + v * xv - sx * s + 2.4) * 20), gz = int((z0 + v * zv - sz * s + 2.4) * 20);
+      if (gx >= 0 && gx < 96 && gz >= 0 && gz < 96) floorS[gz * 96 + gx] = 1;
     }
   }
+  // One side: a second lap comes back on what looked like the other face. Colours and words need two laps to close.
+  for (int i = 0; i < NU; i++)
+    for (int b = 0; b < 2; b++) colInk[i * 2 + b] = inkCol(words, fmod((colF[i] + b) * W * 1.5 + t * 1.2, W));
+  const num hn = 1 / sqrt((lx * lx + ly * ly) / ll / ll + (lz / ll + 1) * (lz / ll + 1)), l1 = lx / ll, l2 = ly / ll, l3 = lz / ll, inkMax = .075 / SPREAD * 255;
+  for (int q = 0; q < DW * DH; q++) {
+    const int n = dotI[q];
+    if (n < 0) continue;
+    const int i = n >> 7, j = n & 127;
+    const num v = bandV[j], cu = bandC[i], su = bandS[i], ch = colC[i], sh = colS[i], r = 1 + v * ch, vh = v * colD[i];
+    // tangents along and across, then the normal, then turn it
+    const num ax = -r * su - vh * sh * cu, ay = vh * ch, az = r * cu - vh * sh * su, bx = ch * cu, bz = ch * su;
+    const num nx = ay * bz - az * sh, ny = az * bx - ax * bz, nz = ax * sh - ay * bx, nl = 1 / sqrt(nx * nx + ny * ny + nz * nz);
+    const num m1 = nx * sa + nz * ca, mx = (nx * ca - nz * sa) * nl, my = (ny * cb + m1 * sb) * nl, mz = (m1 * cb - ny * sb) * nl;
+    const int back = mz < 0 ? 1 : 0;
+    const num az2 = fabs(mz), l = (mx * l1 + my * l2 + mz * l3) * (back ? -1 : 1), g = fmax(0, (l + az2) * hn), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, sp = g16 * g16 * g2, rim = 1 - az2;
+    const int a = colInk[i * 2 + back], b = rowInk[j * 2 + back];
+    const bool letter = a >= 0 && b >= 0 && ATLAS.px[a + b] < inkMax;
+    num lum = .10 + .70 * fmax(0, l) + rim * rim * rim * .30 + (fabs(v) > .92 * HALFW ? .42 : 0);
+    if (letter) lum = lum * .22;
+    dotL[q] = (lum + sp * .9) * bright;
+    dotH[q] = (colF[i] + back) * .5 + t * .12;
+    dotS[q] = letter ? .3 : clamp(1 - sp * 1.2, .05, 1);
+  }
 }
-void asciiLine(const Str &s, num x, num y, num size, num weight, num hue, num t, num shown) {  // lettering made of dots; x y in dots, size too
+void asciiLine(const Str &s, num x, num y, num size, num weight, int at) {  // lettering made of dots; x y in dots, size too
   const num w = tw(s, size);
   const int x0 = int(x - w * .5);
   for (int j = -3; j < size * .75 + 3; j++)
     for (int i = -2; i < w + 3; i++) {
       const int px = x0 + i, py = int(y) + j;
-      if (px < 0 || px >= DW || py < 0 || py >= DH || i > w * shown) continue;
-      const int q = py * DW + px;
-      const num v = j / (size * .70), sweep = exp(-pow((i / w - fmod(t * .55, 1.5) + .25) * 9, 2));
-      if (v >= 0 && v <= 1.02 && i >= 0 && inkAt(s, (i + .5) / size, v, weight)) {
-        dotL[q] = .72 + .20 * (1 - v) + sweep;
-        dotH[q] = hue + i / w * .55;
-        dotS[q] = .80 - sweep * .7;
-        dotZ[q] = 9;
-      } else if (dotZ[q] < 9 && inkAt(s, (i - 1.5) / size, (j - 1.7) / (size * .70), weight)) {
-        dotL[q] = .15;
-        dotH[q] = hue + i / w * .55;
-        dotS[q] = 1;
-        dotZ[q] = 8;
-      }
+      if (px < 0 || px >= DW || py < 0 || py >= DH) continue;
+      Ink k;
+      k.q = py * DW + px;
+      k.i = i;
+      k.at = at + i + 2;
+      k.v = j / (size * .70);
+      k.on = k.v >= 0 && k.v <= 1.02 && i >= 0 && inkAt(s, (i + .5) / size, k.v, weight);
+      if (k.on || inkAt(s, (i - 1.5) / size, (j - 1.7) / (size * .70), weight)) inks.push_back(k);
     }
+}
+void asciiLight(num w, int at, num hue, num t, num shown) {  // what of a line changes: a light runs along it
+  const num run = fmod(t * .55, 1.5) - .25;
+  for (int i = -2; i < w + 3; i++) {
+    const num e = (i / w - run) * 9;
+    sweepL[at + i + 2] = i > w * shown ? -1 : exp(-e * e);
+    sweepL[at + i + 2 + 512] = hue + i / w * .55;
+  }
 }
 const num BAYER[] = {.0625, .5625, .8125, .3125, .1875, .6875, .9375, .4375};
 const Str BOOTLOG[] = {"hinge ............ moving", "glass ............ both halves", "one side ......... confirmed", "pineapple ........ bitten", "mail ............. sorted", "tempo ............ locked", "city ............. still there"};
+void bootMake() {  // once
+  dotZ.resize(DW * DH);
+  dotL.resize(DW * DH);
+  dotH.resize(DW * DH);
+  dotS.resize(DW * DH);
+  dotI.resize(DW * DH);
+  for (int i = 0; i < DW * DH; i++) dotH[i] = dotS[i] = 0;
+  floorS.resize(96 * 96);
+  colF.resize(NU);
+  colD.resize(NU);
+  colC.resize(NU);
+  colS.resize(NU);
+  colInk.resize(NU * 2);
+  sweepL.resize(1024);
+  for (int i = 0; i < NU; i++) {
+    bandC.push_back(cos(TAU * i / NU));
+    bandS.push_back(sin(TAU * i / NU));
+  }
+  for (int j = 0; j < NV; j++) {
+    const num v = ((j + .5) / NV * 2 - 1) * HALFW;
+    bandV.push_back(v);
+    for (int b = 0; b < 2; b++) rowInk.push_back(fabs(v) < .60 * HALFW ? inkRow(v * (b ? 1 : -1) / .23 * .5 + .5) : -1);
+  }
+  for (int py = 146; py < 206; py++)
+    for (int px = 0; px < DW; px++) {
+      const num z = 3.6 - 1.02 * 66 * 3.6 / (py - 98), x = (px - 120) * (3.6 - z) / (66 * 3.6);  // where this dot meets the floor
+      const int gx = int((x + 2.4) * 20), gz = int((z + 2.4) * 20);
+      const num lx = fabs(fmod(fabs(x) + .25, .5) - .25), lz = fabs(fmod(fabs(z) + .25, .5) - .25);
+      floorF.push_back(exp(-(x * x + z * z) * .30) * (fmin(lx, lz * .8) < .026 ? .40 : .17));
+      floorG.push_back(gx > 0 && gx < 95 && gz > 0 && gz < 95 ? gz * 96 + gx : -1);
+      floorH.push_back(.74 + x * .10);
+    }
+  asciiLine("LOADING", 120, 209, 15, .062, 0);
+  asciiLine("Ominous Industries", 120, 225, 24, .055, 256);
+  for (int i = 0; i < 1024; i++) {
+    hueC.push_back(cos((i + .5) / 1024 * TAU));
+    hueS.push_back(sin((i + .5) / 1024 * TAU));
+  }
+  for (int i = 0; i < 8; i++) darkL.push_back(pow(BAYER[i] / 1.12, 1 / .75));
+}
 void bootDraw() {
   const num t = S.bootT, out = ease(S.unlock), a = gA;
-  if (!len(dotZ)) {
-    dotZ.resize(DW * DH);
-    dotL.resize(DW * DH);
-    dotH.resize(DW * DH);
-    dotS.resize(DW * DH);
-    floorS.resize(96 * 96);
-  }
+  if (!len(dotZ)) bootMake();
   for (int i = 0; i < DW * DH; i++) {
     dotZ[i] = -9;
     dotL[i] = 0;
+    dotI[i] = -1;
   }
   for (int i = 0; i < 96 * 96; i++) floorS[i] = 0;
   const num in_ = easeOut(t / .55), done = sat((t - .05) / 2.1);
@@ -75256,22 +75328,24 @@ void bootDraw() {
   glow(360, 330, 460, 0x3a1d6e, .34 * in_);
   glow(360, 330, 250, 0x0f6b6b, .30 * in_);
   moebius(t * 1.25, 70 * (.35 + .65 * in_) * (1 + out * 2.2), 120, 98, in_);
-  // floor
-  for (int py = 146; py < 206; py++)
-    for (int px = 0; px < DW; px++) {
-      const int q = py * DW + px;
-      if (dotZ[q] > -9) continue;
-      const num z = 3.6 - 1.02 * 66 * 3.6 / (py - 98), x = (px - 120) * (3.6 - z) / (66 * 3.6);  // where this dot meets the floor
-      const num f = exp(-(x * x + z * z) * .30) * in_;
-      const int gx = int((x + 2.4) * 20), gz = int((z + 2.4) * 20);
-      const num sh = gx > 0 && gx < 95 && gz > 0 && gz < 95 ? (floorS[gz * 96 + gx] + floorS[gz * 96 + gx + 1] + floorS[gz * 96 + 96 + gx] + floorS[gz * 96 - 96 + gx] + floorS[gz * 96 + gx - 1]) / 5 : 0;
-      const num lx = fabs(fmod(fabs(x) + .25, .5) - .25), lz = fabs(fmod(fabs(z) + .25, .5) - .25), g = fmin(lx, lz * .8) < .026 ? .40 : .17;
-      dotL[q] = g * f * (1 - sh * .93);
-      dotH[q] = .74 + x * .10;
-      dotS[q] = .75;
-    }
-  asciiLine("LOADING", 120, 209, 15, .062, .10 + t * .1, t, ease(t / .35));
-  asciiLine("Ominous Industries", 120, 225, 24, .055, .48 + t * .1, t, ease((t - .1) / .5));
+  for (int i = 0; i < 60 * DW; i++) {  // floor
+    const int q = 146 * DW + i, g = floorG[i];
+    if (dotI[q] >= 0) continue;
+    const num sh = g >= 0 ? (floorS[g] + floorS[g + 1] + floorS[g + 96] + floorS[g - 96] + floorS[g - 1]) / 5 : 0;
+    dotL[q] = floorF[i] * in_ * (1 - sh * .93);
+    dotH[q] = floorH[i];
+    dotS[q] = .75;
+  }
+  asciiLight(tw("LOADING", 15), 0, .10 + t * .1, t, ease(t / .35));
+  asciiLight(tw("Ominous Industries", 24), 256, .48 + t * .1, t, ease((t - .1) / .5));
+  for (const Ink &k : inks) {
+    const num sweep = sweepL[k.at];
+    if (sweep < 0 || (!k.on && dotZ[k.q] >= 9)) continue;
+    dotL[k.q] = k.on ? .72 + .20 * (1 - k.v) + sweep : .15;
+    dotH[k.q] = sweepL[k.at + 512];
+    dotS[k.q] = k.on ? .80 - sweep * .7 : 1;
+    dotZ[k.q] = k.on ? 9 : 8;
+  }
   // the bar
   for (int j = 0; j < 5; j++)
     for (int i = 0; i < 188; i++) {
@@ -75280,10 +75354,9 @@ void bootDraw() {
       dotL[q] = rim ? .34 : on ? .60 + .4 * exp(-(188 * done - i) * .10) : (i + j) % 4 == 0 ? .13 : 0;
       dotH[q] = i / 188.0 * .8 + t * .15;
       dotS[q] = rim ? .25 : .85;
-      dotZ[q] = 9;
     }
   // dots to cells
-  num s = 0;
+  const num e = out * out * 260, w = 6 * tS, h = 12 * tS;
   for (int r = 0; r < BR; r++)
     for (int c = 0; c < BC; c++) {
       int bits = 0, n = 0;
@@ -75292,27 +75365,26 @@ void bootDraw() {
         const int q = (r * 4 + (d >> 1)) * DW + c * 2 + (d & 1);
         const num l = dotL[q];
         if (l <= .004) continue;
+        const int k = int(dotH[q] * 1024) & 1023;
         n++;
         L += l;
-        hs += sin(dotH[q] * TAU);
-        hc += cos(dotH[q] * TAU);
+        hs += hueS[k];
+        hc += hueC[k];
         sa += dotS[q];
         if (l > top) top = l;
-        if (pow(l, .75) * 1.12 > BAYER[(d + (c & 1) * 3 + r * 5) & 7]) bits |= 1 << d;
+        if (l > darkL[(d + (c & 1) * 3 + r * 5) & 7]) bits |= 1 << d;
       }
       if (!bits) continue;
-      s = L / n;
-      const int col = term256(atan2(hs, hc) / TAU, sa / n, clamp(.36 + pow(fmax(s, top * .7), .8) * .85, 0, 1));
+      const num m = fmax(L / n, top * .7);
+      tint(term256(atan2(hs, hc) / TAU, sa / n, m > .7014 ? 1 : .36 + pow(m, .8) * .85), 1);
       kind(11, bits, .40, 3);
-      tint(col, 1);
-      const num x = c * 6, y = r * 12, e = out * out * 260, dx = (x - 360) / 360 * e, dy = (y - 300) / 420 * e;
-      const num X0 = (x + dx) * tS + tX, Y0 = (y + dy) * tS + tY, X1 = X0 + 6 * tS, Y1 = Y0 + 12 * tS;
+      const num x = c * 6, y = r * 12, X0 = (x + (x - 360) / 360 * e) * tS + tX, Y0 = (y + (y - 300) / 420 * e) * tS + tY;
       vput(X0, Y0, 0, 0, 0);
-      vput(X1, Y0, 0, 1, 0);
-      vput(X1, Y1, 0, 1, 1);
+      vput(X0 + w, Y0, 0, 1, 0);
+      vput(X0 + w, Y0 + h, 0, 1, 1);
       vput(X0, Y0, 0, 0, 0);
-      vput(X1, Y1, 0, 1, 1);
-      vput(X0, Y1, 0, 0, 1);
+      vput(X0 + w, Y0 + h, 0, 1, 1);
+      vput(X0, Y0 + h, 0, 0, 1);
     }
   txt("Ominous Industries OS\200", 360, 792, 23, 10, PAPER, 0, .94 * in_);
   txt(str(int(done * 100)) + "%", 642, 742, 0.1, 9, PAPER, 1, 0);
@@ -76550,7 +76622,7 @@ void tickJob(num dt) {
     }
     if (M.stage == 0 && M.inCar && cars[M.car].id == M.special) {
       M.stage = 1;
-      crime(2.2);
+      crime(1.6);
       miniLine(W_MURRAY, "You got her! Now lose the badges and bring her to Tenth. Mind the paint!");
     }
     if (M.stage == 1 && M.inCar && cars[M.car].id == M.special && hypot(jobX(1) - M.x, jobZ(1) - M.z) < 9) {
@@ -81437,6 +81509,28 @@ struct Stage {
     panel.resize(h > 1250 ? 2 : 1);
     return road.fb;
   }
+  // Some drivers finish compiling a shader the first time a particular
+  // framebuffer and depth state use it. Exercise those paths behind the
+  // loading screen without opening any apps, running sound or reading photos.
+  void warm(GLuint fb) {
+    prepare(320, 180);
+    glBindFramebuffer(GL_FRAMEBUFFER, road.fb);
+    glViewport(0, 0, road.w, road.h);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    IFone::Frame f;
+    f.v.resize(3);
+    f.v[1].x = f.v[2].y = 24;
+    f.b.push_back({0, 3, IFone::TX_FONT});
+    f.b.push_back({0, 3, IFone::TX_CAM, true, true});
+    GLuint photos[IFone::PHOTOS]{};
+    draw(fb, 0, 1, {360, 420}, 0, f, photos);
+    releaseTargets();
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE0);
+  }
   void draw(GLuint target, float t, float motion, vec2 mouse, float press, const IFone::Frame &f, const GLuint *shots) {
     const int w = road.w, h = road.h;
     panel.draw(f, t, road.tex, shots);
@@ -81786,24 +81880,22 @@ struct Shell : Host {
   void calendar(const std::tm &q) {
     calendarYear = q.tm_year;
     calendarDay = q.tm_yday;
-    char date[128]{}, style[96]{};
+    char date[128]{};
+#ifdef _WIN32
+    dayLabel = plat::regionalDate(q.tm_year + 1900, q.tm_mon + 1, q.tm_mday, h24);
+    if (!dayLabel.empty()) return;
+#else
+    char style[96]{};
     // Ask for an evening time whose hour is unambiguous in either notation.
     std::tm probe = q;
     probe.tm_hour = 23; probe.tm_min = 17; probe.tm_sec = 45;
-#ifdef _WIN32
-    if (_locale_t local = _create_locale(LC_TIME, "")) {
-      if (!_strftime_l(style, sizeof style, "%X", &probe, local)) style[0] = 0;
-      if (!_strftime_l(date, sizeof date, "%x", &q, local)) date[0] = 0;
-      _free_locale(local);
-    }
-#else
     if (locale_t local = newlocale(LC_TIME_MASK, "", nullptr)) {
       if (!strftime_l(style, sizeof style, "%X", &probe, local)) style[0] = 0;
       if (!strftime_l(date, sizeof date, "%a %d %b", &q, local)) date[0] = 0;
       freelocale(local);
     }
-#endif
     h24 = strstr(style, "11") == nullptr;
+#endif
     if (!date[0]) std::strftime(date, sizeof date, "%a %d %b", &q);
     dayLabel = date;
   }
@@ -82298,6 +82390,7 @@ struct Game {
     ui.flush(fb, pw, ph);
     ink.begin(fb, pw, ph);
     ink.box(0, 0, 1, 1, 0, {0, 0, 0, 1});
+    IFone::phone.stage.warm(fb);
     chart.render(Chart::Eye(), 9);
     for (auto &q : one) q.free();
     R.statics.clear();
