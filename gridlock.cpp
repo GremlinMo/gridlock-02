@@ -92335,7 +92335,10 @@ struct Body {
     v.push_back({p,n,color,uv,(float)material});
     return (uint32_t)v.size()-1;
   }
-  void tri(uint32_t a,uint32_t b,uint32_t c) {i.insert(i.end(),{a,b,c});}
+  bool indexed = false;
+  void tri(uint32_t a,uint32_t b,uint32_t c) {
+    if (!indexed) i.insert(i.end(), {a, b, c});
+  }
   void quad(uint32_t a,uint32_t b,uint32_t c,uint32_t d) {tri(a,b,c);tri(a,c,d);}
 };
 
@@ -92380,9 +92383,8 @@ struct Chassis {
   void circle(float x, float y, float z, float r_, float h, vec3 c, int mat) {
     plate(x - r_, x + r_, y - r_, y + r_, z, z + h, r_, r_, std::min(h * .3f, .29f), c, mat, mat, mat);
   }
-  void build(float open) {
+  size_t build() {
     const vec3 bezel = rgb(0x0d1016), rim = rgb(0x7d8c9f), shell = rgb(0x353e4d);
-    const uint32_t mark = (uint32_t)m.v.size();
     plate(-74, -.33f, -86, 86, -6, -.62f, 11, 1.3f, .84f, rim, 0);
     plate(-73.22f, -1.08f, -85.24f, 85.24f, -6.19f, -5.77f, 10.36f, 1.08f, .32f, shell, 0, 8);
     plate(-73.3f, -.06f, -85.3f, 85.3f, -.68f, -.07f, 10.4f, .4f, .24f, bezel, 1);
@@ -92399,13 +92401,7 @@ struct Chassis {
     circle(-35.2f, 74.4f, -8.26f, 3.07f, .22f, rgb(0xe4d2a3), 10);
     circle(-35.2f, 46.9f, -8.26f, 3.08f, .22f, rgb(0x151925), 1);
     circle(-42.3f, 47.1f, -8.29f, .72f, .22f, bezel, 1);
-    const float a = PI * (1 - open), cs = cosf(a), sn = sinf(a);
-    auto turn = [=](vec3 p) { return vec3{p.x * cs + p.z * sn, p.y, p.z * cs - p.x * sn}; };
-    for (size_t i = mark; i < m.v.size(); i++) {
-      Body::Vertex &v = m.v[i];
-      v.p = turn(v.p - vec3{0, 0, .7f}) + vec3{0, 0, .7f};
-      v.n = turn(v.n);
-    }
+    const size_t moving = m.v.size();
     plate(.33f, 74, -86, 86, -6, -.62f, 1.3f, 11, .84f, rim, 0);
     plate(.06f, 73.3f, -85.3f, 85.3f, -.68f, -.07f, .4f, 10.4f, .24f, bezel, 1);
     plate(-.02f, 70.1f, -82.1f, 82.1f, -.12f, 0, .09f, 7.85f, .09f, bezel, 2, 1, 1);
@@ -92420,6 +92416,7 @@ struct Chassis {
     }
     plate(29, 47, 83.1f, 84.28f, -.09f, -.045f, .56f, .56f, .012f, rgb(0x030408), 3);
     circle(54, 83.6f, -.09f, 1.16f, .065f, rgb(0x132038), 9);
+    return moving;
   }
 };
 
@@ -92686,10 +92683,35 @@ struct Chassis {
   };
   static void hands(Body &m, float open, float reach, vec3 skin, vec3 cuff) {
     m.v.reserve(m.v.size() + 7040);
-    m.i.reserve(m.i.size() + 39840);
+    if (!m.indexed) m.i.reserve(m.i.size() + 39840);
     PhoneGrip(m, false, open, reach, skin, cuff).draw();
     PhoneGrip(m, true, open, reach, skin, cuff).draw();
   }
+
+// Hardware is rigid. Keep the fixed leaf and rotate only the cover from
+// its rest pose each time. The two grips bend but their topology is fixed.
+struct Handset : Body {
+  struct Rest { vec3 p, n; };
+  std::vector<Rest> cover;
+  size_t chassis = 0;
+  void assemble() {
+    v.reserve(23000);
+    i.reserve(127000);
+    cover.resize(Chassis{*this}.build());
+    for (size_t j = 0; j < cover.size(); ++j) cover[j] = {v[j].p, v[j].n};
+    chassis = v.size();
+  }
+  void pose(float open, float reach, vec3 skin, vec3 cuff) {
+    const float a = PI * (1 - open), cs = cosf(a), sn = sinf(a);
+    auto turn = [=](vec3 p) { return vec3{p.x * cs + p.z * sn, p.y, p.z * cs - p.x * sn}; };
+    for (size_t j = 0; j < cover.size(); ++j) {
+      v[j].p = turn(cover[j].p - vec3{0, 0, .7f}) + vec3{0, 0, .7f};
+      v[j].n = turn(cover[j].n);
+    }
+    v.resize(chassis);
+    hands(*this, open, reach, skin, cuff);
+  }
+};
 
 static const char *VS_POCKET = R"GLSL(
 layout(location=0) in vec3 aP;
@@ -92931,7 +92953,7 @@ struct Stage {
   Target road, near_;
   Prog surface, focus;
   Panel panel;
-  Body mesh;
+  Handset mesh;
   float lastOpen = -1, lastReach = -1;
   vec3 lastSkin{}, lastCuff{};
   static constexpr float hingeStart = .245f;
@@ -92955,8 +92977,7 @@ struct Stage {
       glVertexAttribPointer(j, n, GL_FLOAT, GL_FALSE, sizeof(Body::Vertex), (void *)at);
       at += n * sizeof(float);
     }
-    mesh.v.reserve(23000);
-    mesh.i.reserve(127000);
+    mesh.assemble();
   }
   void releaseTargets() {
     Renderer::freeTarget(road);
@@ -93027,13 +93048,13 @@ struct Stage {
     const vec3 skin = player.look.skin, cuff = player.look.top;
     auto same = [](vec3 a, vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
     if (open != lastOpen || reach != lastReach || !same(skin, lastSkin) || !same(cuff, lastCuff)) {
-      mesh.v.clear();
-      mesh.i.clear();
-      Chassis{mesh}.build(open);
-      hands(mesh, open, reach, skin, cuff);
+      mesh.pose(open, reach, skin, cuff);
       glBindBuffer(GL_ARRAY_BUFFER, vb);
       glBufferData(GL_ARRAY_BUFFER, mesh.v.size() * sizeof(Body::Vertex), mesh.v.data(), GL_STREAM_DRAW);
-      glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.i.size() * sizeof(uint32_t), mesh.i.data(), GL_STREAM_DRAW);
+      if (!mesh.indexed) {
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.i.size() * sizeof(uint32_t), mesh.i.data(), GL_STATIC_DRAW);
+        mesh.indexed = true;
+      }
       lastOpen = open;
       lastReach = reach;
       lastSkin = skin;
