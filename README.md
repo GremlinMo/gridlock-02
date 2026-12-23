@@ -32,17 +32,17 @@ Extract the [Linux archive](https://github.com/donpimponnousacondom-afk/gridlock
 2. **[Turn a photo into a beat](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/ifone-camera.mp4).** Press **F2** and take a picture in Camera. Tap the moving band at the top and choose **Put it on**. Open **Sublevel**, tap the band again and pick your photo. Press **Space** to hear the sixteen slices of light play back.
 3. **[Cut a doorway](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/chainsaw.mp4).** Walk east along West 47th to the Lott Demolition bench on the north sidewalk. Collect both tools. Press **6** for the chain saw and hold **J** to cut through brick. Press **5** for the rocket launcher.
 
-**[Try IFONE in Chrome](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/c8ba8585f8660124a33d8b2fe12b913095ae64b0/ifone.zip)** · Unzip and open `ifone.html` offline. Play Gridlock Mini or Snake Cubed, check OOrwell Maps and mix a track. The [in-game phone](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/ifone-vertical.mp4) runs in C++ over the live city. The browser demo uses a simulated street.
+**[Try IFONE in Chrome](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/7b124647fb01050d32eee1466c6fb3b6ddcca9f8/ifone.zip)** · Unzip and open `ifone.html` offline. Play Gridlock Mini or Snake Cubed, check OOrwell Maps and mix a track. The [in-game phone](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/8c3a41a98916c8527dd41608000d85bb043d6471/ifone-vertical.mp4) runs in C++ over the live city. The browser demo uses a simulated street.
 
 ### Rust Belt · 138 BPM
 
-[![Play Rust Belt, an 18-second performance on the IFONE drum machine and bass sequencer](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/c8ba8585f8660124a33d8b2fe12b913095ae64b0/ifone-acid.png)](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/c8ba8585f8660124a33d8b2fe12b913095ae64b0/ifone-acid.mp4)
+[![Play Rust Belt, an 18-second performance on the IFONE drum machine and bass sequencer](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/7b124647fb01050d32eee1466c6fb3b6ddcca9f8/ifone-acid.png)](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/7b124647fb01050d32eee1466c6fb3b6ddcca9f8/ifone-acid.mp4)
 
-**[Hear the mix · 18 seconds](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/c8ba8585f8660124a33d8b2fe12b913095ae64b0/ifone-acid.mp4)** · The bass starts alone. Listen for the drums to take over at 0:07, then for the switch from square to saw at 0:14. The game’s own Sublevel synth plays every note.
+**[Hear the mix · 18 seconds](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/7b124647fb01050d32eee1466c6fb3b6ddcca9f8/ifone-acid.mp4)** · The bass starts alone. Listen for the drums to take over at 0:07, then for the switch from square to saw at 0:14. The game’s own Sublevel synth plays every note.
 
-**[Compare Chrome with the game](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/c8ba8585f8660124a33d8b2fe12b913095ae64b0/ifone-compare.zip)** · Unzip both files, open `ifone-compare.html` and drag the divider across 21 pairs of phone screens. Choose **Diff** to see where the pixels differ.
+**[Compare Chrome with the game](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/7b124647fb01050d32eee1466c6fb3b6ddcca9f8/ifone-compare.zip)** · Unzip both files, open `ifone-compare.html` and drag the divider across 21 pairs of phone screens. Choose **Diff** to see where the pixels differ.
 
-The Chrome demo and [current desktop source](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/56ccb07322afa2fa3ebef54042dabdac741c7abd/gridlock.cpp) include the IFONE audio, input and save fixes. The v1.0.0-choom.1 downloads predate these changes.
+The Chrome demo and [current desktop source](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/2523bf52ed2a4a3096135d7f299d0ca64e7e96d7/gridlock.cpp) include the IFONE audio, input and save fixes. The v1.0.0-choom.1 downloads predate these changes.
 
 <details>
 <summary><strong>Five Honda stunt films</strong> · 1080p60 in SDR and HDR10</summary>
