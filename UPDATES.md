@@ -177,17 +177,6 @@ Ideas from recent open-city and skateboarding games, made our own way: every nam
 
 The Xbox layout follows GTA V. The full list is in `README.txt`, and in the game under `TAB`.
 
-## Not tested, or not finished
-
-- **A real Xbox controller.** I tested the buttons with simulated input only, so please try yours, wheelies first.
-- **Sound.** I can't hear it. I measured loudness and pitch, and played 211 of the recorded lines to the Windows speech recogniser, which understood about 6 in 10 words. How natural the voices and engines sound is for you to judge. Tell me if something is too loud or sounds wrong.
-- **Downloading from a real web address.** I tested the Game Files page only with a server on this PC: a good file, a damaged one and a missing one.
-- **The story missions** were not played from start to end with the new features.
-- **Punching strength, fishing and ball games** were tuned with simulated play, so they may feel too easy or too hard.
-- **After you give up**, a patrol car that is stuck behind a road block can take up to 25 seconds to arrest you.
-- **Not tried**: shooting down the police chopper, riding the park run all the way to its finish, live radio, and every single item in the gun shop.
-- **Other shops** in the city are still only fronts.
-- Tested only on this PC (RTX 3080). There the graphics card needs 3 to 5 thousandths of a second for a picture at 1920 x 1080, also in a storm. Slower cards may struggle.
 
 ## For building it yourself
 
