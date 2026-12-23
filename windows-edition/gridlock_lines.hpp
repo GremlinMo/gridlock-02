@@ -1,0 +1,260 @@
+// What the people of the city say when the player talks to them, what he can say back, and what couples say to each other. Only words, no code.
+#pragma once
+
+// When a conversation fits: all of these must be so.
+enum When {
+  WN_TOURIST = 1 << 0,
+  WN_JOG = 1 << 1,
+  WN_DOG = 1 << 2,
+  WN_SIT = 1 << 3,
+  WN_BIZ = 1 << 4,
+  WN_PHONE = 1 << 5,
+  WN_RAIN = 1 << 6,
+  WN_NIGHT = 1 << 7,
+  WN_PARK = 1 << 8,
+  WN_JERSEY = 1 << 9,
+  WN_BOARD = 1 << 10,   // he carries his skateboard, or stands on it
+  WN_WANTED = 1 << 11,
+  WN_COFFEE = 1 << 12,
+  WN_PAPER = 1 << 13,
+  WN_FAME = 1 << 14,
+  WN_BIJAN = 1 << 15,   // he wears a shirt from the guitar store
+  WN_GUN = 1 << 16,
+  WN_DANCE = 1 << 17,
+  WN_SMOKE = 1 << 18,
+  WN_HAIL = 1 << 19,
+  WN_SNOW = 1 << 20,
+  WN_SUN = 1 << 21,
+  WN_HURT = 1 << 22,    // the player looks bad
+  WN_PAIR = 1 << 23,
+  WN_PRAM = 1 << 24,
+  WN_BRIDGE = 1 << 25,
+  WN_MORNING = 1 << 26,
+  WN_FAN = 1 << 27,     // came to watch the skating
+  WN_RICH = 1 << 28
+};
+// What may come of being nice.
+enum Gift { GF_NONE, GF_CASH, GF_FOOD, GF_TIP, GF_FANS, GF_FOCUS };
+
+struct Chat {
+  int when;
+  const char *open;           // they begin; without it the player does
+  const char *nice, *niceA;   // friendly, and the answer
+  const char *rude, *rudeA;   // not friendly, and the answer
+  const char *nice2, *nice2A; // if it went well, once more
+  const char *rude2, *rude2A;
+  int gift;
+};
+#define NO4 nullptr, nullptr, nullptr, nullptr
+
+static const Chat CHATS[] = {
+    // ---- the player begins, anybody ----
+    {0, nullptr, "Hey, how's it going?", "Can't complain. Well, I could, but who's got the time?", "What are you staring at?", "Somebody who needs a hobby, by the look of it.",
+     "I've got time. Go on, complain.", "My landlord, my knees, and the subway. In that order.", "Yeah, nobody asked.", "You did! You literally just asked!", GF_NONE},
+    {0, nullptr, "Nice shoes.", "Thanks! They hurt like crazy.", "Nice shoes. Did you lose a bet?", "My mother bought me these shoes.", "Worth it, though.",
+     "That's what I tell the blisters.", "She must be mad at you.", "Okay, now you've brought my mother into it.", GF_NONE},
+    {0, nullptr, "Know anything good around here?", "Sure do. Here, let me show you on the map.", "You look lost.", "I live here. I've lived here thirty years.",
+     "Thanks. You're a lifesaver.", "Go before everybody else hears about it.", "It better be good.", "You know what? Walk there in the rain.", GF_TIP},
+    {0, nullptr, "Got the time?", "Time to get a watch, my friend. I'm kidding, it's late enough.", "Hey. You're in my way.", "It's a sidewalk. It's in everybody's way.",
+     "Good one. I'll remember that.", "I've been saving it all week.", "Don't quit your day job.", "I lost my day job. So thanks for that.", GF_NONE},
+    {0, nullptr, "Having a good day?", "You know what? Now I am. Nobody ever asks.", "Rough day, or is that just your face?", "It's my face. It's a Tuesday face.",
+     "Everybody should ask.", "Here. Buy yourself a coffee on me.", "I take it back.", "Too late. I'm keeping it.", GF_CASH},
+    {0, nullptr, "You from around here?", "Born on this block. Moved once, across the street.", "Let me guess. You're new.", "New? I'm older than that building.",
+     "Ever think about leaving?", "And miss all this? Look, there's a guy yelling at a pigeon.", "That explains the smell.", "The smell is the building, thank you.", GF_NONE},
+    {0, nullptr, "Can I ask you something?", "You already did. But go ahead.", "Move it, slowpoke.", "I'm walking at exactly the legal speed.",
+     "What's the secret to this town?", "Walk fast, eat standing up, and never look surprised.", "Never mind. You wouldn't know.", "Try me! No? Coward.", GF_FOCUS},
+    {0, nullptr, "You look like somebody famous.", "I get that a lot. Nobody ever says who.", "You look like a wanted poster.", "And you look like the reward.",
+     "The good kind of famous.", "Stop it. No, go on. Go on!", "The kind who got cancelled.", "I had two great seasons!", GF_FANS},
+    {0, nullptr, "Take it easy out there.", "Easy? In this city? You take it easy.", "Go home.", "I'm between homes and it's rude to bring it up.", NO4, GF_NONE},
+    {0, nullptr, "Tell me a joke.", "My rent. That's it. That's the joke.", "Say something funny.", "Your haircut.", "That hurt. I felt that.",
+     "Wait until you hear the one about the deposit.", "I've heard better from a parking meter.", "The parking meter also takes your money.", GF_FOCUS},
+    {0, nullptr, "I like your style.", "Finally! Somebody with eyes!", "Did you get dressed in the dark?", "The bulb is out and the super won't fix it.", "Where do you shop?",
+     "My cousin's closet. He doesn't know.", "I can tell.", "Then why did you ask? Why did you ask?", GF_NONE},
+    {0, nullptr, "Everything okay?", "I've been looking for my car for two hours.", "What's your problem?", "How long have you got? I have a list.", "Did you try the next block?",
+     "The next block! It's always the next block!", "Maybe it left you.", "It was a good car. It had a tape deck.", GF_NONE},
+    {0, nullptr, "What's the word on the street?", "The word is construction. Until spring. At least.", "Hey, big shot.", "Who are you calling big? I'm on a diet.",
+     "Anything else?", "Somebody is running around town like it's a movie. You seen him?", "Your diet called. It gave up.", "It said that? It said that to you?", GF_TIP},
+    {0, nullptr, "Hey, neighbor.", "Neighbor! You're the one with the drums?", "Hey, stranger. Stay strange.", "I intend to.", "No drums. I swear.",
+     "Then you're my favorite neighbor already.", "Every night. Two in the morning.", "I knew it! I'm telling the super!", GF_NONE},
+    {0, nullptr, "Lend me a dollar?", "A dollar. Sure. What's a dollar buy anymore?", "Give me a dollar.", "Give me a reason.", "I'll pay you back.",
+     "Everybody says that. Here, take five, and surprise me.", "That's all you've got?", "And now it's nothing. Good day.", GF_CASH},
+    // ---- the player begins, somebody special ----
+    {WN_DOG, nullptr, "What a good dog!", "He knows. He's unbearable about it.", "That dog looks just like you.", "Thank you. He's the handsome one.", "What's his name?",
+     "Meatball. He answers to nothing.", "I meant the back end.", "He heard that. He holds grudges.", GF_FOCUS},
+    {WN_DOG, nullptr, "Can I pet him?", "He'd be offended if you didn't.", "Keep your rat on a leash.", "He's a rescue. He rescued me from people like you.", "Who's a good boy?",
+     "I'd like to think I am, too.", "It's a compliment. I like rats.", "Then I've got a kitchen to show you.", GF_FOCUS},
+    {WN_JOG, nullptr, "Looking good! Keep it up!", "Thanks! I can't feel my legs!", "My grandma runs faster.", "Then she's not carrying my regrets!", NO4, GF_NONE},
+    {WN_JOG, nullptr, "How far are you going?", "Until I forget what I had for lunch.", "What are you running from?", "Conversations like this one!", "What did you have?",
+     "Two hot dogs. We don't talk about it.", "Your age, then.", "It's gaining on me!", GF_NONE},
+    {WN_TOURIST | WN_PAIR, nullptr, "Welcome to New York!", "Oh my gosh, a real New Yorker! Say something!", "Tourists. Great.", "Oh, honey, he's exactly like in the movies!", "I'm walking here!",
+     "He said it! He said the thing!", "Say cheese and go home.", "This is the best trip of my life.", GF_FANS},
+    {WN_TOURIST | WN_PAIR, nullptr, "Need directions?", "Yes! Is it true the streets have numbers?", "The city is closed. Go home.", "Closed? But we have tickets!", "One number at a time. You'll be fine.",
+     "You're so kind! They told us you'd be awful!", "Monday to Sunday.", "Honey, he says it opens again on Sunday.", GF_CASH},
+    {WN_TOURIST, nullptr, "First time in the city?", "Is it that obvious? Is it the map? It's the map.", "Lost already?", "I'm not lost. The streets are lost.", "It's a good map.",
+     "Thank you! It's of Boston.", "You're facing the wrong way.", "I've been facing the wrong way since the airport.", GF_CASH},
+    {WN_TOURIST, "Pardon me, which way is the statue?", "Down that way, then you need a boat.", "A boat! Nobody said anything about a boat!", "Which one? You're standing very still yourself.",
+     "I'm resting! These are vacation feet!", "It's worth it.", "Then I'm going. Boat and all.", "Take them swimming, then.", "In THAT river? I read the brochure!", GF_FANS},
+    {WN_BIZ, nullptr, "Nice suit.", "Italian. Don't touch it.", "Who died?", "My portfolio. Last quarter.", "What do you do?", "I move numbers from here to there and lie down on weekends.",
+     "Nice suit for a funeral.", "At my rates, you couldn't afford to insult me.", GF_NONE},
+    {WN_BIZ, nullptr, "Got a tip for me?", "Buy low. Sell high. That'll be four hundred dollars.", "Shouldn't you be firing somebody?", "At three o'clock. I'm early.",
+     "Put it on my tab.", "Ha! I like you. Here, lunch is on me.", "Sue me.", "I have people for that. Several floors of people.", GF_CASH},
+    {WN_SIT, nullptr, "Is this seat taken?", "It's a free country. The bench is, anyway.", "Move over.", "I was here first. Since eleven, actually.", "Anything good going by?",
+     "A man in a chicken suit. He looked like he was late.", "You're taking up two seats.", "One's for my bag, one's for my dignity.", GF_NONE},
+    {WN_SIT, nullptr, "Enjoying the view?", "Best show in town, and nobody asks for a ticket.", "Get a job.", "I'm on lunch. It's a long lunch.", "Who's the star today?",
+     "You, now. Do something.", "Must be nice, doing nothing.", "It's harder than it looks. I trained for this.", GF_FOCUS},
+    {WN_PAPER, nullptr, "Anything good in the paper?", "The crossword. The rest is weather and lies.", "You're holding it upside down.", "I am n... Okay, that's embarrassing.",
+     "What's seven letters for trouble?", "I don't know. How do you spell your name?", "Made you look.", "I was looking already! It's a newspaper!", GF_NONE},
+    {WN_COFFEE, nullptr, "That coffee smells great.", "It tastes like the pot, but it's hot.", "Did you spill some on your shirt?", "Where? Where! Oh, very funny.", "I'd do anything for one.",
+     "Here, finish mine. I'm shaking as it is.", "Not yet, you mean.", "Step away from the coffee.", GF_FOOD},
+    {WN_SMOKE, nullptr, "Taking a break?", "From the job, the boss and the phone. Not from the smoke.", "Those things will kill you.", "Get in line behind the taxis.", "Long day?",
+     "It's been a long day since March.", "You smell like a chimney.", "And you smell like advice.", GF_NONE},
+    {WN_DANCE, nullptr, "You've got moves!", "I've got two. You're about to see the other one.", "Is that dancing or a cramp?", "It started as a cramp. I went with it.", "Teach me!",
+     "Shoulders loose, face serious. That's the whole thing.", "See a doctor.", "The doctor dances worse!", GF_FANS},
+    {WN_PRAM, nullptr, "Congratulations!", "Thank you. I haven't slept since August.", "That kid's staring at me.", "He stares at everything ugly. It's a phase.", "It gets easier.",
+     "That's what my mother said. She was laughing.", "Tell him to stop.", "You tell him. He's four months old.", GF_NONE},
+    {WN_PHONE, nullptr, "Sorry, didn't mean to interrupt.", "It's fine, it's my mother. She'll still be talking in an hour.", "Hey! Louder! They can't hear you in Jersey!",
+     "I'm on with my LAWYER, pal!", "Tell her I said hi.", "Ma, some guy says hi. She says eat something.", "Is he any good?", "He's going to love you.", GF_NONE},
+    {WN_HAIL, nullptr, "Try the other side of the street.", "The other side! Why does nobody tell you these things?", "They can see you. They just don't like you.",
+     "I tip twenty percent!", NO4, GF_CASH},
+    {WN_PARK, nullptr, "Nice out here.", "You can almost hear a bird. Over the helicopter.", "Go hug a tree.", "I did. That one. We're very close.", "Come here a lot?",
+     "Every day. That squirrel owes me money.", "Get a room.", "It's a TREE. It has rings already.", GF_FOCUS},
+    {WN_RAIN, nullptr, "Some weather, huh?", "My shoes have a tide.", "You look like a wet cat.", "And you look like the bag it came in.", "Stay dry.", "I gave up on dry at breakfast.",
+     "Did you shower in that?", "I'm doing laundry and it's going great!", GF_NONE},
+    {WN_SNOW, nullptr, "Pretty, isn't it?", "Give it ten minutes. It'll be soup.", "Nice hat. Did the snowman want it back?", "He said I wear it better.", NO4, GF_NONE},
+    {WN_NIGHT, nullptr, "Late night?", "Early morning. I lost track around two.", "Shouldn't you be in a coffin?", "It's rent controlled. I'm not giving it up.", "Be safe out there.",
+     "You too, kid. Streets are full of characters.", "Boo.", "I ride the subway. You're adorable.", GF_NONE},
+    {WN_JERSEY, nullptr, "Nice place you've got here.", "See? You see? Tell your friends across the river!", "So this is where the smell comes from.", "That's the RIVER. It's YOUR half that smells.",
+     "The view's great.", "Of course it is. We're looking at it, you're living in it.", "I'm just here for the gas.", "Everybody's here for the gas.", GF_CASH},
+    {WN_BOARD | WN_FAN, nullptr, "You skate?", "I did. Then I met a staircase.", "Take a picture, it lasts longer.", "I would, but you keep falling out of it.", "Get back on it!",
+     "You know what? Maybe I will. Maybe Saturday.", "The staircase won.", "It had the high ground.", GF_FANS},
+    {WN_WANTED, nullptr, "You never saw me.", "Saw who? I didn't see anybody. Nobody was here.", "Tell the cops I went that way.", "Which way? You're pointing at the sky.", "You're a good person.",
+     "I'm a scared person. Go, go!", "Forget it.", "I'm trying to! You keep talking!", GF_FOCUS},
+    {WN_WANTED, nullptr, "Got anywhere to hide?", "Change your clothes and walk slow. That's what my uncle did.", "Out of my way! Police business!", "They're chasing YOU!", "Did it work?",
+     "He's very happy in Florida.", "I'm undercover!", "Then the other nine cars didn't get the memo!", GF_NONE},
+    {WN_GUN, nullptr, "It's okay, it's just for show.", "Great! Great. I love a show. Bye!", "What are you looking at?", "Nothing! The sky! Your nice shoes!", NO4, GF_NONE},
+
+    // ---- they begin ----
+    {0, "You ever feel like this whole city's a video game?", "All the time.", "Right? I walked into a wall yesterday and just kept walking.", "Only the boring parts.",
+     "Well, thanks for skipping my scene.", "Did you find the secret level?", "It's called Queens.", "You need sleep.", "I need a save point.", GF_FOCUS},
+    {0, "Hey, you dropped something!", "Oh, thanks! What was it?", "Your smile! Ha! Gets them every time.", "Yeah, I dropped the conversation.", "Wow. I'll go pick that up, then.",
+     "Okay, that was good.", "Twenty years I've been doing that one.", "Please never do that again.", "Tomorrow. Same corner.", GF_NONE},
+    {0, "Do you know if the trains are running?", "Slowly, but yes.", "So, normal. Good. Thank you!", "Do I look like the subway?", "Dirty, loud and late? A little bit, yeah.",
+     "Good luck down there.", "I packed a lunch. And a dinner.", "Say that again.", "Stand clear of the closing doors!", GF_NONE},
+    {0, "Excuse me, do I have something in my teeth?", "No, you're good.", "Bless you. I've got a date in ten minutes.", "Yeah. Teeth. Not many.", "They're all there! I counted!",
+     "Knock them dead.", "That's what happened to the last one. Kidding!", "Count again.", "One, two... stop it!", GF_CASH},
+    {0, "I'm telling you, that pigeon is following me.", "Which one? The gray one?", "They're all the gray one! That's how they do it!", "Maybe he likes the smell.",
+     "It's a new cologne. It's called Bread.", "Act natural. Keep walking.", "Good. Good thinking. You've done this before.", "I'm with the pigeon.", "I KNEW it.", GF_FANS},
+    {0, "Hey, you want to buy a watch?", "How much?", "For you? Ten. For the time, another five.", "Is it as fake as you?", "It's real! It's really fake!", "I'll think about it.",
+     "Don't think long. It only runs until noon.", "It says it's made of chocolate.", "Then why is it still ticking? Huh?", GF_NONE},
+    {0, "Is it me, or is everybody in a hurry today?", "It's not just you.", "Thank you! Slow down, people! See? Nothing.", "It's just you. You're slow.", "I'm not slow, I'm thorough.",
+     "Take your time.", "I'm taking everybody else's, too.", "Thorough? You've been on this corner an hour.", "It's a very detailed corner.", GF_FOCUS},
+    {0, "You look like you know where the good food is.", "Pizza. Always pizza.", "A philosopher. Here, get yourself a slice.", "You look like you found it already.", "It's a big coat! It's a BIG COAT!",
+     NO4, GF_CASH},
+    {0, "Did you hear that? What was that?", "Just the city.", "I've lived here ten years and it still goes bump.", "Your stomach.", "I skipped breakfast! And don't tell people!", NO4, GF_NONE},
+    {0, "Smile! It's free!", "Can't argue with that.", "There it is! Look at that! Made my day.", "So is minding your own business.", "Is it? I've been paying for it.",
+     "You made mine.", "Pass it on, kid. Pass it on.", "I'll send you a bill.", "Put it with the others.", GF_FANS},
+    {0, "Do I know you from somewhere?", "I don't think so. But hi.", "Hi! See, now I do.", "The wanted posters.", "Ha! Wait. Really?", "Nice to meet you.",
+     "Likewise. I'll forget you by lunch, nothing personal.", "Number four. Bad picture.", "I'm going to go stand over there now.", GF_NONE},
+    {0, "I just got fired. You believe that?", "I'm sorry. You'll find something better.", "You know what? I hated that stapler anyway.", "I believe it.", "Everybody believes it! Why does everybody believe it?",
+     "Celebrate. You're free.", "I'm free! Here, this was for the office birthday. Take it.", "What did you do?", "Nothing! That was the whole complaint.", GF_CASH},
+    {0, "You're the third person today who didn't say hello.", "Hello.", "Hello! Was that so hard? It wasn't, was it?", "Make it four.", "Unbelievable. I keep a list, you know.",
+     "Not at all. Hello again.", "Look at us. Two people. Talking.", "Put me at the top.", "You're under my dentist.", GF_FOCUS},
+    {WN_MORNING, "Morning! Is it Friday yet?", "Almost. Hang in there.", "That's what the calendar said, too.", "It's Monday. It's always Monday.", "Don't say that. Don't you SAY that!", NO4, GF_NONE},
+    {WN_SUN, "Beautiful day, huh?", "Couldn't be better.", "Don't say that out loud. It'll hear you.", "It was.", "One cloud. There's always one cloud, and it talks.", "Enjoy it.",
+     "I'm enjoying it at time and a half.", "I'm the whole storm.", "Then go rain on Brooklyn.", GF_FOCUS},
+    {WN_RAIN, "You got an umbrella in there somewhere?", "Sorry. We're both getting wet.", "Misery loves company! Come here, stand under the awning.", "Yeah. It's mine.", "May it turn inside out.",
+     "It'll pass.", "That's what they said about my cousin.", "Swim faster.", "I'm wearing WOOL!", GF_NONE},
+    {WN_NIGHT, "You shouldn't be out here alone at this hour.", "I'm not. I've got you.", "Aw. Now I have to walk you home.", "Neither should you.", "I've got a whistle and I know how to use it.",
+     "I'll be careful.", "Careful is how I got old. Good night.", "Is that a threat?", "It's a WHISTLE.", GF_NONE},
+    {WN_SNOW, "I moved here from Florida. On purpose!", "You'll love it. In May.", "What month is it? Don't tell me.", "They won't take you back?", "I burned the flip-flops. There's no way back.", NO4, GF_NONE},
+    {WN_TOURIST | WN_PAIR, "Excuse me! Can you take our picture?", "Sure. Say pizza!", "Pizza! Oh, that's a good one. Thank you!", "Sure. I'll take the camera, too.", "Honey, hold my purse. Hold it TIGHT.",
+     "Enjoy the city.", "We've been here two days and we're so tired!", "Kidding. Mostly.", "He's joking! Are you joking?", GF_CASH},
+    {WN_TOURIST | WN_PAIR, "Is it always this loud here?", "This is the quiet part.", "Did you hear that, honey? This is the quiet part!", "WHAT? I can't hear you!", "I said, is it ALWAYS... oh. I see.",
+     "You get used to it.", "We have cows at home. Three cows. That's all the noise.", "Go home and ask a cow.", "Her name is Linda and she's a good listener.", GF_FANS},
+    {WN_BIZ, "You there. Do you have change for a hundred?", "Not on me. Sorry.", "Nobody does. I've been hungry since Tuesday.", "Do I look like a bank?", "You look like what happens to one.",
+     "Try the bank on the corner.", "They want to talk about my loan.", "I'll take the hundred.", "I'm sure you would.", GF_CASH},
+    {WN_JOG, "Which way to the park?", "Straight on. You can do it!", "Easy for you to say! Thank you!", "Take a cab, you look terrible.", "I look like this ON PURPOSE!", NO4, GF_NONE},
+    {WN_DOG, "Don't mind him, he does that to everybody.", "It's fine, I like dogs.", "He can tell. He's an excellent judge of sandwiches.", "Tell him to stop drooling on me.", "That's not drool, that's affection.",
+     "Good boy.", "Did you hear that? He's going to want a raise.", "Tell YOURSELF to stop.", "I had soup! It was one time!", GF_FOCUS},
+    {WN_SIT, "Sit down a minute. You're making me nervous.", "I can't stay long.", "Nobody can. That's what the bench taught me.", "Then close your eyes.", "I did. I could hear you being tense.",
+     "What else did it teach you?", "Check for gum. Always check for gum.", "I'm not tense!", "The whole block heard that.", GF_FOCUS},
+    {WN_PARK, "Shh. There's an owl in that tree.", "Where? I can't see it.", "Third branch. No, that's a bag. It's a bag, isn't it?", "HEY, OWL!", "And there goes my whole afternoon.",
+     "It's a beautiful bag.", "I've been watching it for an hour.", "It's a bag, genius.", "It was an owl to ME.", GF_NONE},
+    {WN_BOARD, "Hey, do a kickflip!", "Maybe later. Legs are tired.", "That's what they all say. I'll wait. I've got all day.", "Hey, do your taxes!", "I did a kickflip AND my taxes. In 1985.",
+     "All right. For you, I'll try.", "Yes! Somebody get my wife!", "On a typewriter?", "On a BOARD. The taxes were on a board, too.", GF_FANS},
+    {WN_BOARD, "Is that thing safe?", "Mostly. If you respect it.", "That's what they said about my ex-husband.", "Safer than your driving.", "I've had two accidents! In a parked car!",
+     "Want to try it?", "At my age? Give me a week and a helmet.", "How do you hit a parked car?", "I was IN the parked car. It was moving.", GF_FANS},
+    {WN_BOARD, "My nephew has one of those. He's in a cast.", "Tell him to keep his knees bent.", "I will. The doctor said the same thing, for more money.", "Sounds like he skates like you walk.",
+     "He's NINE. And he walks beautifully.", "He'll be back on it.", "That's what worries me. Here, get some knee pads.", "Nine years old and still falling?", "Everybody's still falling, kid.", GF_CASH},
+    {WN_WANTED, "Uh, there's about six cops looking for you.", "Only six? Thanks for the tip.", "Go down the side street. I didn't say that.", "Shut up and keep walking.", "I was walking! You're the one who's famous!",
+     "I owe you one.", "You owe me a clean shirt. I'm sweating.", "Say one word and...", "What word? I don't know any words!", GF_FOCUS},
+    {WN_WANTED, "Hey, I saw you on the news!", "Did I look good?", "They used a drawing. You had two noses.", "You saw nothing.", "I saw nothing. In color. On channel five.",
+     "Was it a good drawing?", "My wife said you look like her brother. He's inside, too.", "Turn off your TV.", "It's not even plugged in and it knows!", GF_FANS},
+    {WN_FAME, "Oh wow, it's YOU! From the message board!", "That's me. How are you doing?", "I'm talking to you! I'm telling everybody!", "No autographs.", "I wasn't going to... okay, I was.",
+     "Tell them I said hi.", "He said hi! He's so normal!", "Keep walking.", "He told me to keep walking! He's so REAL!", GF_FANS},
+    {WN_FAME, "Whoa. You're that skater everybody's talking about.", "What are they saying?", "That you're crazy. But nice crazy. Like an uncle.", "And you're nobody.", "I'm a nurse, actually. See you soon.",
+     "I'll take it.", "Stay in one piece. We've got a bed with your name on it.", "Is that a threat?", "It's a prediction.", GF_FOOD},
+    {WN_BIJAN, "Hey, cool shirt! Is that from Bijan's?", "Yep. Best guitars in town.", "I bought one there. I know three chords and a half.", "No, I drew it on myself.", "Then you missed your sleeve.",
+     "Three's enough for a hit.", "That's what I tell the neighbors.", "Quit while you're ahead.", "The neighbors said that, too. Louder.", GF_FANS},
+    {WN_HURT, "Oh my god, are you okay? You're bleeding!", "It looks worse than it is.", "Sit down. Here, eat something. You're pale.", "You should see the sidewalk.", "I DID see the sidewalk. It's a mess.",
+     "You're very kind.", "I raised four boys. This is nothing.", "Mind your own business.", "You're bleeding ON my business!", GF_FOOD},
+    {WN_PAIR, "Settle something for us. Is a hot dog a sandwich?", "Obviously. It's got bread.", "Thank you! Eleven years I've been saying this!", "You two need to get out more.", "We ARE out. This is out.",
+     "Glad I could help.", "You've saved a marriage today. Mine.", "Go back in, then.", "He's right, it's cold.", GF_CASH},
+    {WN_BRIDGE, "Don't look down. Whatever you do.", "I looked down.", "Me too. Every time. Why do they build it so high?", "I'm looking at you. Same feeling.", "I'm going to pretend that was the wind.", NO4,
+     GF_NONE},
+    {WN_JERSEY, "You're from the city, aren't you? I can tell.", "Is it that obvious?", "You looked both ways and went anyway.", "You're from here. I can smell.", "That's fresh AIR. Look it up.",
+     "It's nice over here.", "Don't tell anybody. The rent will hear you.", "Fresh from where?", "From before you got here!", GF_NONE},
+    {WN_RICH, "Hey, you look like you're doing all right.", "It comes and goes.", "Then hold on to it. That's from my father. He held on to nothing.", "Better than you, pal.",
+     "I've got my health! Well, I've got a doctor.", "Smart man.", "He'd have liked you. He liked everybody. That was the problem.", "Barely, by the look of it.", "It's a very good doctor.", GF_NONE},
+};
+static const int CHATS_N = (int)(sizeof CHATS / sizeof *CHATS);
+
+// After an insult has been answered: he can take it back or go one further.
+struct Row {
+  const char *you, *them;
+};
+static const Row SORRY[] = {
+    {"Sorry. Long day.", "Yeah, well. Me too. Forget it."},
+    {"I'm kidding. We're good.", "You're lucky I've got a sense of humor."},
+    {"My bad. That was out of line.", "Huh. An apology. In this town."},
+    {"Okay, okay. You win.", "I always win. Ask my sister."},
+    {"Let's start over. Hi.", "Hi. Better. Much better."},
+    {"No offense.", "Some taken. But thanks."},
+    {"I didn't mean that.", "Yes you did. But it's fine."},
+    {"Truce?", "Truce. But I'm watching you."},
+};
+static const Row PUSH[] = {
+    {"You heard me.", "Yeah? Say it to my face! Oh, you did."},
+    {"What are you going to do about it?", "I'm going to write a very angry letter!"},
+    {"Go cry about it.", "Maybe I will! Maybe I WILL!"},
+    {"Is that all you've got?", "I've got more! I'm just leaving first!"},
+    {"I've seen scarier pigeons.", "The pigeons work for ME!"},
+    {"Run along now.", "I was leaving anyway! This way! No, that way!"},
+    {"Somebody's sensitive.", "I'm telling everybody about you. Everybody!"},
+    {"Say one more word.", "Word! There! I said it! Goodbye!"},
+};
+// The ones who do not walk away.
+static const char *const FIGHTING[] = {"That's it. Hold my coat!",       "Okay, tough guy. Let's go!",           "You just made the last mistake of your day!",
+                                       "I've been waiting all WEEK for this!", "Put your hands up. Come on!", "I was in the Navy, pal!"};
+static const char *const WAITED[] = {"Cat got your tongue?", "Okay. Good talk.", "Hello? No? All right, then.", "Nothing? Fine. Have a nice day.", "That's what I thought."};
+static const char *const GOODBYE[] = {"Take care, kid.", "See you around.", "All right, stay safe.", "Nice talking to you.", "Say hi to your mother.", "Okay, gotta run."};
+
+// Couples: one line each, in turn.
+static const char *const GOSSIP[][7] = {
+    {"So he says to me, he says, it's not the size of the apartment.", "And what did you say?", "I said, the bathtub is in the kitchen!", "That's convenient.", "He also said that!", nullptr},
+    {"I'm thinking of getting a cat.", "You're allergic to cats.", "I'm allergic to people, and I still go outside.", "Fair enough.", nullptr},
+    {"Did you see the prices in there?", "I didn't see anything. My eyes closed by themselves.", "Nine dollars for a salad!", "For nine dollars it should wash the dishes.", nullptr},
+    {"He told me he's an actor.", "What's he been in?", "Debt, mostly.", "Oh, a serious actor.", nullptr},
+    {"My boss wants me in on Saturday.", "Tell him you're sick.", "I told him that last Saturday.", "Tell him you're still sick.", "That's why you're the smart one.", nullptr},
+    {"Are we lost?", "We're not lost. We're exploring.", "We've explored this corner three times.", "And every time it's been lovely.", nullptr},
+    {"I joined a gym.", "Good for you! When do you go?", "I don't go. I just joined.", "How do you feel?", "Poorer.", nullptr},
+    {"There was a helicopter over my building all night.", "Did they catch him?", "They didn't even catch my cat.", "Your cat was on the roof?", "She was in the helicopter.", nullptr},
+    {"My son wants to be a skateboarder.", "Is there money in that?", "For the hospital, yes.", nullptr},
+    {"Guess how long I waited for the bus.", "Twenty minutes?", "I'm still waiting. I just started walking.", nullptr},
+    {"You ever been to the top of that building?", "Never. I've lived here my whole life.", "Me neither.", "It's for tourists.", "We should go.", "We should never go.", nullptr},
+    {"I had the strangest dream. I was being chased.", "By who?", "Everybody. The whole city.", "Did you pay your parking tickets?", "Oh no.", nullptr},
+    {"She plays guitar now. All night.", "Is she any good?", "She knows one song.", "Which one?", "I don't think she knows, either.", nullptr},
+    {"Let's just stay in tonight.", "You said that yesterday.", "And wasn't yesterday great?", "I don't remember it.", "Exactly. Perfect evening.", nullptr},
+};
+static const int GOSSIP_N = (int)(sizeof GOSSIP / sizeof *GOSSIP);
+#undef NO4
