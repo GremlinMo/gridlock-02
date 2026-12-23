@@ -115,7 +115,7 @@ Try the saw on [timber](https://raw.githubusercontent.com/donpimponnousacondom-a
 
 ## IFONE
 
-**[Open IFONE in your browser](https://ifone.vercel.app/)** · [Download the offline edition](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/ifone.zip) · [Watch the unfold](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/ifone-unfold.mp4)
+Play all ten apps at **[ifone.vercel.app](https://ifone.vercel.app/)** · [Download the offline edition](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/ifone.zip) · [Watch the unfold](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/ifone-unfold.mp4)
 
 In a browser, tap the phone or press **Space**. In the game, pull over and press **F2** (**Fn+F2** on a Mac with brightness keys). A Möbius strip made of colored text spins as the two halves open and Ominous Industries OS™ unlocks. Traffic keeps moving behind the screen. Click to tap, drag to aim, right-click or press **Esc** to go back. Press **F2** again to pocket it.
 
