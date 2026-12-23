@@ -9,6 +9,18 @@ New York City, fall 2002. Skate through Hell’s Kitchen, take a cab through Mid
 
 This is the game from Bijan Bowen’s Claude Opus 5.6 test. The entire game lives in [`gridlock.cpp`](gridlock.cpp). It generates the streets, vehicles, people, sound effects and music at startup.
 
+## Play the combined build
+
+[Download the Linux and Windows x86-64 builds](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.0-choom.1). Extract the archive and run `gridlock` on Linux or `gridlock.exe` on Windows. The release includes build instructions and SHA-256 checksums. Both programs use the game's usual save folder. If you have a save you want to keep, make a copy before trying this build.
+
+Start at the park and try these three routes. Each link opens the feature’s pull request with game footage.
+
+- [West 46th meet](https://github.com/OminousIndustries/gridlock-02/pull/4) — head one block south for the five Hondas. Press **F** to drive, **Shift+C** to take photos and **Z** to replay a landing.
+- [Lott Demolition and the new cast](https://github.com/OminousIndustries/gridlock-02/pull/5) — head east on West 47th to the bench. Pick up the launcher and chain saw, then use **5** or **6**.
+- [IFONE](https://github.com/OminousIndustries/gridlock-02/pull/7) — press **F2** anywhere on the street. Open Camera and send a picture through The Strip to make a beat in Sublevel.
+
+Press **F3** to check frame times and the current output format. HDR needs a supported display and driver. The game also runs in SDR.
+
 ## Run it on macOS
 
 You’ll need Apple’s Command Line Tools. If you don’t have them, run `xcode-select --install` in Terminal first.
