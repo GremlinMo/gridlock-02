@@ -75158,18 +75158,19 @@ void pineapple(num x, num y, num s, int c0 = 0xffd23f, int c1 = 0xe8781c, int gr
 
 // ---- the boot sequence: a Moebius strip in braille, 256 colours, shaded ----
 const int DW = 240, DH = 280, BC = 120, BR = 70;  // dots, then cells of 2 x 4 dots
-const int NU = 880, NV = 84;                      // points along the band and across it
+const int NU = 880, NV = 84;                      // points along the band and across it, at most
 const num HALFW = .38;
-// Finding out which point of the band shows in a dot takes 74000 points, colouring takes a sixth of that. So first everything is
-// placed, which is linear across the band and cheap, then only what is in front is lit. What never moves is worked out once.
+// First points of the band are placed, as many as there are dots to fill, which is linear across the band and cheap. Then only what
+// is in front is lit. What never moves is worked out once.
+// The dots of a cell lie next to each other in memory: the band runs down through many rows, and this is twice as fast.
+static inline int dotAt(int x, int y) { return ((y >> 2) * BC + (x >> 1)) * 8 + (y & 3) * 2 + (x & 1); }
 Vec<num> dotZ, dotL, dotH, dotS;            // of each dot: how near, how light, hue, saturation
 Vec<int> dotI;                              // the point of the band in it, or -1
 Vec<num> floorS;                            // where the band's shadow falls
-Vec<num> bandC, bandS, bandV;               // cosine and sine along the band, the place across it
-Vec<num> colF, colD, colC, colN;            // of each slice: how far along, how fast it turns, cosine of its angle, two directions
-Vec<int> wordInk, colInk, rowInk, colM;           // which texel of the letters: along, on either side, and across
+Vec<num> colF, colD, colC, colM, colN;      // of each slice: how far along, how fast it turns, cosine of its angle, step across, two directions
+Vec<int> wordInk, colInk, rowInk;                 // which texel of the letters: along, on either side, and across
 Vec<num> floorF, floorH;                    // the floor's dots
-Vec<int> floorG;
+Vec<int> floorG, floorQ;
 struct Ink {
   int q = 0, i = 0, at = 0;
   num v = 0;
@@ -75219,8 +75220,11 @@ void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
   const num yaw = t * 1.15, pit = .46 + .12 * sin(t * .9), fold = PI * .5 - yaw + 1.35 - t * .80, h0 = 1.22 + .16 * sin(t * 1.3), ca = cos(yaw), sa = sin(yaw), cb = cos(pit), sb = sin(pit);
   const num W = bandW, la = t * 2.0, lx = -.55 * cos(la * .4), ly = .74, lz = .55 + .2 * sin(la * .4);
   const num ll = sqrt(lx * lx + ly * ly + lz * lz), sx = lx / ly, sz = lz / ly;
-  for (int i = 0; i < NU; i++) {
-    const num cu = bandC[i], su = bandS[i], f0 = num(i) / NU - fold / TAU + 40.5, f = f0 - floor(f0), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), ch = cos(h), sh = sin(h);
+  num u = 0;
+  int n = 0;
+  while (u < TAU && n < NU) {
+    const int i = n++;
+    const num cu = cos(u), su = sin(u), f0 = (u - fold) / TAU + 40.5, f = f0 - floor(f0), q0 = sat((f - .27) / .46), h = h0 + PI * (.22 * f + .78 * q0 * q0 * (3 - 2 * q0)), ch = cos(h), sh = sin(h);
     colF[i] = f;
     colD[i] = .5 * (.22 + .78 * 6 * q0 * (1 - q0) / .46);
     colC[i] = ch;
@@ -75236,44 +75240,52 @@ void moebius(num t, num scale, num cx, num cy, num bright) {  // into the dots
     colN[i * 6 + 5] = x0 * cb;
     // as many points across as there are dots to fill: fewer where it is far away or seen from its edge
     const num near_ = fmax(z0 + zv * HALFW, z0 - zv * HALFW), wide = sqrt(xv * xv + yv * yv) + fabs(zv) * .5;
-    const int m = imax(3, imin(NV, int(wide * 2 * HALFW * scale * 3.6 / (3.6 - near_) * 1.15) + 1));
-    const num v0 = (1.0 / m - 1) * HALFW, dv = 2 * HALFW / m;
-    colM[i] = m;
+    const num big = scale * 3.6 / (3.6 - near_);
+    const int m = imax(3, imin(NV, int(wide * 2 * HALFW * big * 1.15) + 1));
+    // and the next slice one dot further along, measured at the edge that moves most
+    num most = 0;
+    for (int e = -1; e <= 1; e += 2) {
+      const num v = e * HALFW, a = 1 + v * ch, b = v * colD[i], dx = b * colN[i * 6] + a * colN[i * 6 + 3], dy = b * colN[i * 6 + 1] + a * colN[i * 6 + 4], dz = b * colN[i * 6 + 2] + a * colN[i * 6 + 5];
+      most = fmax(most, sqrt(dx * dx + dy * dy) + fabs(dz) * .5);
+    }
+    u += clamp(.92 / (most * big), TAU / NU, .03);
+    const num dv = 2 * HALFW / m;
+    colM[i] = dv;
     for (int j = 0; j < m; j++) {
-      const num v = v0 + j * dv, z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
+      const num v = (j + .5) * dv - HALFW, z = z0 + v * zv, k = scale * 3.6 / (3.6 - z);
       const int ix = int(cx + (x0 + v * xv) * k), iy = int(cy - (y0 + v * yv) * k);
       if (ix < 0 || iy < 0 || ix >= DW || iy >= DH) continue;
-      const int q = iy * DW + ix;
-      if (z <= dotZ[q]) continue;
-      dotZ[q] = z;
-      dotI[q] = i * 128 + j;
+      const int q = dotAt(ix, iy);
+      const num was = dotZ[q];  // written either way: which is nearer is a coin toss, and guessing it wrong costs more than the store
+      const int who = dotI[q];
+      dotI[q] = who + int(z > was) * (i * 128 + j - who);
+      dotZ[q] = fmax(was, z);
     }
-    if (i & 1) continue;  // its shadow on the floor, whose squares are much larger
-    for (int j = 1; j < NV; j += 3) {
-      const num v = bandV[j], s = y0 + v * yv + 1.02;
+    for (int j = 0; j < 24; j++) {  // its shadow on the floor, whose squares are much larger
+      const num v = ((j + .5) / 12 - 1) * HALFW, s = y0 + v * yv + 1.02;
       const int gx = int((x0 + v * xv - sx * s + 2.4) * 20), gz = int((z0 + v * zv - sz * s + 2.4) * 20);
       if (gx >= 0 && gx < 96 && gz >= 0 && gz < 96) floorS[gz * 96 + gx] = 1;
     }
   }
   // One side: a second lap comes back on what looked like the other face. Colours and words need two laps to close.
-  for (int i = 0; i < NU; i++)
+  for (int i = 0; i < n; i++)
     for (int b = 0; b < 2; b++) {
       const num w = (colF[i] + b) * 1.5 + t * 1.2 / W;
       colInk[i * 2 + b] = wordInk[int((w - floor(w)) * len(wordInk))];
     }
   const num hn = 1 / sqrt((lx * lx + ly * ly) / ll / ll + (lz / ll + 1) * (lz / ll + 1)), l1 = lx / ll, l2 = ly / ll, l3 = lz / ll, inkMax = .075 / SPREAD * 255;
   for (int q = 0; q < DW * DH; q++) {
-    const int n = dotI[q];
-    if (n < 0) continue;
-    const int i = n >> 7, j = n & 127;
-    const num v = ((j + .5) / colM[i] * 2 - 1) * HALFW, ro = 1 + v * colC[i], vh = v * colD[i], nl = 1 / sqrt(ro * ro + vh * vh), ra = ro * nl, va = vh * nl;
+    const int who = dotI[q];
+    if (who < 0) continue;
+    const int i = who >> 7, j = who & 127;
+    const num v = (j + .5) * colM[i] - HALFW, ro = 1 + v * colC[i], vh = v * colD[i], nl = 1 / sqrt(ro * ro + vh * vh), ra = ro * nl, va = vh * nl;
     const num mx = ra * colN[i * 6] - va * colN[i * 6 + 3], my = ra * colN[i * 6 + 1] - va * colN[i * 6 + 4], mz = ra * colN[i * 6 + 2] - va * colN[i * 6 + 5];
     const int back = mz < 0 ? 1 : 0;
     const num az2 = fabs(mz), l = (mx * l1 + my * l2 + mz * l3) * (back ? -1 : 1), g = fmax(0, (l + az2) * hn), g2 = g * g, g4 = g2 * g2, g8 = g4 * g4, g16 = g8 * g8, sp = g16 * g16 * g2, rim = 1 - az2;
-    const int a = colInk[i * 2 + back], b = rowInk[int((v / HALFW + 1) * .5 * NV) * 2 + back];
+    const int a = colInk[i * 2 + back], b = rowInk[int((v + HALFW) * (.5 / HALFW * NV)) * 2 + back];
     const bool letter = a >= 0 && b >= 0 && ATLAS.px[a + b] < inkMax;
     num lum = .10 + .70 * fmax(0, l) + rim * rim * rim * .30 + (fabs(v) > .92 * HALFW ? .42 : 0);
-    if (letter) lum = lum * .22;
+    lum *= letter ? .22 : 1;
     dotL[q] = (lum + sp * .9) * bright;
     dotH[q] = (colF[i] + back) * .5 + t * .12;
     dotS[q] = letter ? .3 : clamp(1 - sp * 1.2, .05, 1);
@@ -75287,7 +75299,7 @@ void asciiLine(const Str &s, num x, num y, num size, num weight, int at) {  // l
       const int px = x0 + i, py = int(y) + j;
       if (px < 0 || px >= DW || py < 0 || py >= DH) continue;
       Ink k;
-      k.q = py * DW + px;
+      k.q = dotAt(px, py);
       k.i = i;
       k.at = at + i + 2;
       k.v = j / (size * .70);
@@ -75322,13 +75334,8 @@ void bootMake() {  // once
   for (int i = 0; i < int(bandW * EM); i++) wordInk.push_back(inkCol(BANDTEXT, (i + .5) / EM));
   colInk.resize(NU * 2);
   sweepL.resize(1024);
-  for (int i = 0; i < NU; i++) {
-    bandC.push_back(cos(TAU * i / NU));
-    bandS.push_back(sin(TAU * i / NU));
-  }
   for (int j = 0; j < NV; j++) {
     const num v = ((j + .5) / NV * 2 - 1) * HALFW;
-    bandV.push_back(v);
     for (int b = 0; b < 2; b++) rowInk.push_back(fabs(v) < .60 * HALFW ? inkRow(v * (b ? 1 : -1) / .23 * .5 + .5) : -1);
   }
   for (int py = 146; py < 206; py++)
@@ -75339,6 +75346,7 @@ void bootMake() {  // once
       floorF.push_back(exp(-(x * x + z * z) * .30) * (fmin(lx, lz * .8) < .026 ? .40 : .17));
       floorG.push_back(gx > 0 && gx < 95 && gz > 0 && gz < 95 ? gz * 96 + gx : -1);
       floorH.push_back(.74 + x * .10);
+      floorQ.push_back(dotAt(px, py));
     }
   asciiLine("LOADING", 120, 209, 15, .062, 0);
   asciiLine("Ominous Industries", 120, 225, 24, .055, 256);
@@ -75351,7 +75359,6 @@ void bootMake() {  // once
 }
 void bootDraw() {
   const num t = S.bootT, out = ease(S.unlock), a = gA;
-  if (!len(dotZ)) bootMake();
   for (int i = 0; i < DW * DH; i++) {
     dotZ[i] = -9;
     dotL[i] = 0;
@@ -75365,7 +75372,7 @@ void bootDraw() {
   glow(360, 330, 250, 0x0f6b6b, .30 * in_);
   moebius(t * 1.25, 70 * (.35 + .65 * in_) * (1 + out * 2.2), 120, 98, in_);
   for (int i = 0; i < 60 * DW; i++) {  // floor
-    const int q = 146 * DW + i, g = floorG[i];
+    const int q = floorQ[i], g = floorG[i];
     if (dotI[q] >= 0) continue;
     const num sh = g >= 0 ? (floorS[g] + floorS[g + 1] + floorS[g + 96] + floorS[g - 96] + floorS[g - 1]) / 5 : 0;
     dotL[q] = floorF[i] * in_ * (1 - sh * .93);
@@ -75385,7 +75392,7 @@ void bootDraw() {
   // the bar
   for (int j = 0; j < 5; j++)
     for (int i = 0; i < 188; i++) {
-      const int q = (249 + j) * DW + 26 + i;
+      const int q = dotAt(26 + i, 249 + j);
       const bool rim = j == 0 || j == 4 || i == 0 || i == 187, on = i < 188 * done;
       dotL[q] = rim ? .34 : on ? .60 + .4 * exp(-(188 * done - i) * .10) : (i + j) % 4 == 0 ? .13 : 0;
       dotH[q] = i / 188.0 * .8 + t * .15;
@@ -75398,7 +75405,7 @@ void bootDraw() {
       int bits = 0, n = 0;
       num L = 0, hs = 0, hc = 0, sa = 0, top = 0;
       for (int d = 0; d < 8; d++) {
-        const int q = (r * 4 + (d >> 1)) * DW + c * 2 + (d & 1);
+        const int q = (r * BC + c) * 8 + d;
         const num l = dotL[q];
         if (l <= .004) continue;
         const int k = int(dotH[q] * 1024) & 1023;
@@ -80822,6 +80829,7 @@ void sysLoad(const Str &s) {
 void sysBoot(int s) {
   seed(s);
   bakeFont();
+  if (!len(dotZ)) bootMake();
   subPost();
 }
 void sysOpen(const Str &id) {
