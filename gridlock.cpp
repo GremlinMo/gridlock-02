@@ -81292,15 +81292,19 @@ struct Panel {
     font = makeTex(face.w, face.h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, face.px.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
   }
-  void resize(int scale) {
-    if (!vao) init();
-    if (page.w == 720 * scale) return;
+  void releaseTargets() {
     if (ms) {
       glDeleteFramebuffers(1, &ms);
       glDeleteRenderbuffers(1, &colour);
       glDeleteRenderbuffers(1, &depth);
       Renderer::freeTarget(page);
+      ms = colour = depth = 0;
     }
+  }
+  void resize(int scale) {
+    if (!vao) init();
+    if (page.w == 720 * scale) return;
+    releaseTargets();
     const int w = scale * 720, h = scale * 840;
     page = Renderer::makeTarget(w, h, GL_RGBA8, false);
     glGenFramebuffers(1, &ms);
@@ -81364,6 +81368,9 @@ struct Stage {
   Body mesh;
   GLuint vao = 0, vb = 0, ib = 0;
   void init() {
+    if (vao) return;
+    // Precompile during the city's loading screen. Allocate the photo and scene targets only on demand.
+    panel.init();
     surface = makeProg("IFONE titanium and glass", VS_POCKET, FS_POCKET, "", false, false);
     focus = makeProg("IFONE focus", VS_FULL, FS_FOCUS, "", false, false);
     glGenVertexArrays(1, &vao);
@@ -81381,6 +81388,11 @@ struct Stage {
     }
     mesh.v.reserve(23000);
     mesh.i.reserve(127000);
+  }
+  void releaseTargets() {
+    Renderer::freeTarget(road);
+    Renderer::freeTarget(near_);
+    panel.releaseTargets();
   }
   GLuint prepare(int w, int h) {
     if (!vao) init();
@@ -82033,20 +82045,40 @@ struct Shell : Host {
       // The game still advances at 120 Hz. A held key or shutter press must not escape on close.
       in.mx = in.my = 0;
       memset(in.hit, 0, sizeof in.hit);
-      if (!active()) release(), in = Input(), saveIn = 0;
+      if (!active()) {
+        release();
+        stage.releaseTargets();
+        in = Input();
+        saveIn = 0;
+      }
     }
     if (owned || synth().playing() || gallery.pending) os.tick(dt);
     if ((owned || saveIn <= 0) && (saveIn -= dt) <= 0) gallery.keep(os), saveIn = 3.f;
   }
-  bool nearEye() const { return motion >= .155f && hero.mode == PM_FOOT; }
+  bool nearEye() const { return motion >= .155f && hero.mode != PM_RAGDOLL && hero.mode != PM_ENTER; }
   void lens(View &v, ::Snap &s) const {
     if (!active()) return;
     float a = ::smooth(.015f,.22f,motion);
     vec3 dir = ::norm(v.at-v.eye);
-    if (hero.mode == PM_FOOT) {
+    if (s.mode != PM_RAGDOLL && s.mode != PM_ENTER) {
       vec3 eye = s.sk.j[J_HEAD] + vec3{0,.052f,0} + ::yawDir(hero.yaw) * .067f;
+      vec3 look = ::yawDir(mcam.yaw) * cosf(mcam.pitch) + vec3{0,-sinf(mcam.pitch),0};
+      if ((s.mode == PM_CAR || s.mode == PM_BIKE) && s.veh >= 0 && s.veh < VEH_MAX) {
+        const VehS &ride = s.veh_[s.veh];
+        if (ride.kind >= 0) {
+          // Follow the actual driver's head and the deformation of the seat, on either side of the cabin.
+          const bool car = VEH[ride.kind].cls == VC_CAR;
+          vec3 head = car ? driverSkel(ride).j[J_HEAD] : s.sk.j[J_HEAD];
+          eye = head + qrot(ride.q, {.079f,.043f,0});
+          look = qrot(ride.q, {1,-.027f,0});
+        }
+      }
       v.eye = ::lerp(v.eye,eye,a);
-      dir = ::norm(::lerp(dir, ::yawDir(mcam.yaw) + vec3{0,-sinf(mcam.pitch),0}, a));
+      // Arc in yaw, even if the previous chase camera was looking exactly backwards.
+      float from = atan2f(dir.z, dir.x), turn = atan2f(look.z, look.x) - from;
+      float bearing = from + atan2f(sinf(turn), cosf(turn)) * a;
+      float elevation = ::lerp(asinf(::clampf(dir.y,-1,1)), asinf(::clampf(look.y,-1,1)), a);
+      dir = ::yawDir(bearing) * cosf(elevation) + vec3{0,sinf(elevation),0};
     }
     if (camera) {
       float y = atan2f(dir.z, dir.x) + yaw, p = ::clampf(asinf(::clampf(dir.y,-1,1)) + pitch, -1.4f,1.4f);
@@ -82098,6 +82130,7 @@ struct Game {
     show(.1f);
     R.init(show);
     ui.init();
+    IFone::phone.stage.init();
     show(.55f);
     W.init(show);
     chart.init();
