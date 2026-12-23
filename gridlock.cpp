@@ -68215,7 +68215,7 @@ inline void Traffic::promote(vec3 c) {
     v.engine = VEH[a.kind].cls != VC_BICYCLE;
     a.car = i;
     slot[i] = a.gen;
-    for (int k = 0; k < 4; k++) v.spin[k] = a.odo / v.s().wheelR, v.contact[k] = true;
+    for (int k = 0; k < 4; k++) v.spin[k] = a.odo / axleOf(v.kind, k > 1).R, v.contact[k] = true;
     sync(e.second, DT);
   }
 }
@@ -68926,8 +68926,8 @@ inline void Traffic::sync(int i, float dt) {
   for (int w = 0; w < 4; w++) {
     const float x = w < 2 ? sp.axF : sp.axR, z = w & 1 ? sp.track : -sp.track;
     c.susp[w] = sp.cls == VC_CAR ? clampf(SUSP_REST + (z * a.roll - x * a.dive) / tr, 0, 1) : SUSP_REST;
-    c.spin[w] = fmodf(c.spin[w] + go / sp.wheelR * dt, TAU * 40);
-    c.wv[w] = go / sp.wheelR;
+    c.wv[w] = go / axleOf(c.kind, w > 1).R;
+    c.spin[w] = fmodf(c.spin[w] + c.wv[w] * dt, TAU * 40);
     c.slip[w] = 0;
   }
   static const float GEAR[] = {0, 5.5f, 11, 17, 25, 60};
@@ -69435,7 +69435,9 @@ inline void Traffic::gather(const Snap &s, const View &v) {
     o.gen = f.gen;
     o.lights = f.lights;
     o.driver = f.kind == VK_POLICE ? DR_COP : DR_CIVIL;
-    o.spinF = o.spinR = fmodf((f.odo + f.v * dt) / VEH[f.kind].wheelR, TAU * 40);
+    const float distance = f.odo + f.v * dt;
+    o.spinF = fmodf(distance / axleOf(f.kind, false).R, TAU * 40);
+    o.spinR = fmodf(distance / axleOf(f.kind, true).R, TAU * 40);
     for (float &q : o.susp) q = VEH[f.kind].cls == VC_CAR ? SUSP_REST : BIKE_SAG;
     if (VEH[f.kind].cls != VC_CAR) o.ex[BX_KICK] = -sat(1.2f - f.v);
     extra.push_back(o);
