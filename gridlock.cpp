@@ -55220,6 +55220,9 @@ static const Gap GAPS[] = {{"Seven-Stair Gap", {-41, 1, 30.4f}, {-31, 3, 36}, {-
                            {"Angel Steps Gap", {529, 4.5f, -1172.6f}, {559, 7, -1160}, {526, 2.3f, -1191}, {562, 2.8f, -1176.6f}, 1000},
                            {"Angel Steps Gap", {531, 2.3f, -1192.6f}, {557, 4.5f, -1180}, {526, 1.2f, -1212}, {562, 1.8f, -1194.3f}, 500}};
 
+// Shared by the counter, replays, payouts and the save reader. Windows long is 32 bits.
+static constexpr long long SCORE_LIMIT = 1000000000000LL;
+static constexpr long CASH_LIMIT = 999999999L;
 struct Combo {
   bool on = false;
   std::vector<std::string> names;
@@ -55227,6 +55230,14 @@ struct Combo {
   int mult = 0;
   float timer = 0;
   int rail = -1;
+  long long whole() const {
+    // Consecutive perfect landings can keep compounding the same combo.
+    return base > 0 ? (long long)std::min<double>(base, SCORE_LIMIT) : 0;
+  }
+  long long points() const {
+    const long long ticks = whole(), factor = std::max(1, mult);
+    return ticks > SCORE_LIMIT / factor ? SCORE_LIMIT : ticks * factor;
+  }
 };
 struct TrickRec {
   bool valid = false, bail = false;
@@ -55339,8 +55350,8 @@ struct Skater {
   }
   void bank() {
     if (!cb.on) return;
-    long long v = (long long)cb.base * std::max(1, cb.mult);
-    score += v;
+    const long long v = cb.points();
+    score = std::min(score + v, SCORE_LIMIT);
     best = std::max(best, v);
     int m = cb.mult;
     lastBankT = 0;
@@ -55348,7 +55359,7 @@ struct Skater {
     last.pts = rec.pts = v;
     if (v >= 100) {
       const char *w = v >= 20000 ? "LEGENDARY!  " : v >= 8000 ? "UNREAL!  " : v >= 2500 ? "SICK!  " : v >= 900 ? "SOLID!  " : v >= 300 ? "NICE!  " : "";
-      banner = m > 1 ? fmt("%s%s x %d = %s", w, commas((long)cb.base).c_str(), m, commas(v).c_str()) : fmt("%s+%s", w, commas(v).c_str());
+      banner = m > 1 ? fmt("%s%s x %d = %s", w, commas(cb.whole()).c_str(), m, commas(v).c_str()) : fmt("%s+%s", w, commas(v).c_str());
       bannerT = 0;
       bannerKind = v >= 2500 ? 2 : 1;
     }
@@ -55366,7 +55377,7 @@ struct Skater {
     rec.bail = bail;
     rec.title = comboTitle();
     if (rec.title.empty()) rec.title = why;
-    rec.pts = (long long)cb.base * std::max(1, cb.mult);
+    rec.pts = cb.points();
     last = rec;
   }
 
@@ -63552,13 +63563,14 @@ static void stuntStep(float dt) {
   }
   held = b && (b->man || b->burn > .5f || b->slideD > 6);
   if (sk8.cb.on && !busy && (sk8.cb.timer -= dt) <= 0) {
-    long v = (long)sk8.cb.base * std::max(1, sk8.cb.mult);
+    const long long v = sk8.cb.points();
     int m = sk8.cb.mult;
     sk8.bank();
     sk8.rec.valid = false;
-    if (hero.mode == PM_CAR && v >= 200) {
-      hero.cash += v / 10;
-      if (m > 1) gDash.say(fmt("STYLE x%d", m), "+$" + commas(v / 10), 0x7ae0ff, 2.6f);
+    if (hero.mode == PM_CAR && v >= 200 && hero.cash < CASH_LIMIT) {
+      const long award = (long)std::min(v / 10, (long long)CASH_LIMIT - hero.cash);
+      hero.cash += award;
+      if (m > 1) gDash.say(fmt("STYLE x%d", m), "+$" + commas(award), 0x7ae0ff, 2.6f);
       snd.play(SX_CASH, .4f);
     }
     gEvents.push(EV_TRICK, hero.p, (float)v, hero.veh, 0);
@@ -66811,7 +66823,8 @@ struct Places {
     c.dent = -1;
     c.soft = false;
     c.hitT = 9;
-    c.lights &= ~VL_FIRE;
+    c.boil = c.stuck = 0;
+    c.lights &= ~(VL_FIRE | VL_HORN);
     memset(c.d, 0, sizeof c.d);
     memset(c.dv, 0, sizeof c.dv);
     memset(c.set, 0, sizeof c.set);
@@ -71926,7 +71939,7 @@ struct Hud {
         multKick = 1;
       }
       multKick = damp(multKick, 0, 7, dt);
-      std::string base = commas((long)k.cb.base), m = fmt("x%d", k.cb.mult);
+      std::string base = commas(k.cb.whole()), m = fmt("x%d", k.cb.mult);
       float wb = ink.width(FN_STEN, 37, base), wm = n > 1 ? 16 + ink.width(FN_STEN, 37, m) : 0, x = X - (wb + wm) / 2,
             w = std::max(wb + wm, n > 1 ? ink.width(FN_BODY, 18, line) : 0.f);
       ink.shade(X - w * .5f - 34, yb - 82, w + 68, 86, 30, 26, C(Ink::NIGHT, .52f));
@@ -73605,7 +73618,7 @@ struct SaveData {
   template <class V>
   void each(V &v) {
     v.set("jobs", jobs, DEF_N);
-    v.num("cash", cash, 0, 999999999);
+    v.num("cash", cash, 0, CASH_LIMIT);
     v.num("seconds", secs, 0, 1e9);
     v.cars("rides", rides);
     v.num("ride", pick, 0, 31);
@@ -73623,9 +73636,9 @@ struct SaveData {
     v.num("lap", lap, 0, 3600);
     v.set("wanted", list, VK_N);
     v.num("hour", hour, 0, 23.999);
-    v.num("score", score, 0, 1e12);
-    v.num("combo", combo, 0, 1e12);
-    v.num("earned", earned, 0, 1e12);
+    v.num("score", score, 0, SCORE_LIMIT);
+    v.num("combo", combo, 0, SCORE_LIMIT);
+    v.num("earned", earned, 0, SCORE_LIMIT);
     v.row("meters", way, 4, 0, 1e10);
     v.num("air", air, 0, 999);
     v.num("top", top, 0, 999);
