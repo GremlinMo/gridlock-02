@@ -36144,6 +36144,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
                     {{0, -.30f, 0}, {.135f, 0, 0}, {0, 0, .062f}, L.bagC, M_PLAIN},
                     {{0, -.10f, 0}, {.150f, 0, 0}, {0, 0, .050f}, L.bagC, M_PLAIN}};
         for (auto &r : b) r.c += e;
+        m.st = {};  // Keep the glow and metal finish off this bag.
         m.loft(b, 3, 16, true, .35f);
         m.st = S(0xe8e2d2, M_PLAIN);
         for (float o : {-1.f, 1.f}) {
@@ -36378,6 +36379,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
     Ring r[] = {{{b - .06f, -.275f, 0}, {.050f, 0, 0}, {0, 0, .115f}, L.bagC * .8f}, {{b - .068f, -.24f, 0}, {.078f, 0, 0}, {0, 0, .140f}, L.bagC},
                 {{b - .070f, -.08f, 0}, {.082f, 0, 0}, {0, 0, .146f}, L.bagC},       {{b - .060f, .06f, 0}, {.072f, 0, 0}, {0, 0, .138f}, L.bagC},
                 {{b - .045f, .115f, 0}, {.045f, 0, 0}, {0, 0, .110f}, L.bagC},       {{b - .035f, .13f, 0}, {.012f, 0, 0}, {0, 0, .06f}, L.bagC * .9f}};
+    m.st = {};  // Keep the glow and metal finish off this bag.
     m.loft(r, 6, Q ? 18 : 10, true, .62f);
     if (Q) {
       Ring k[] = {{{b - .120f, -.235f, 0}, {.030f, 0, 0}, {0, 0, .100f}, L.bagC * .85f},
