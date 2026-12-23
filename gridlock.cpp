@@ -81432,6 +81432,9 @@ struct Panel {
       off += n * (i < 3 ? sizeof(float) : 1);
     }
     const auto &face = IFone::atlas();
+    // Build the strip's lettering, lighting and floor tables with the
+    // font during loading. Leave saves and audio off until the first F2.
+    if (IFone::dotZ.empty()) IFone::bootMake();
     glActiveTexture(GL_TEXTURE0 + TU_A);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     font = makeTex(face.w, face.h, GL_R8, GL_RED, GL_UNSIGNED_BYTE, face.px.data());
