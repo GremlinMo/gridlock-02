@@ -75528,6 +75528,18 @@ struct Pacer {
 // GL writes the final, top-down BT.2020/PQ picture directly into GPU memory
 // shared with Vulkan. No staging, readback or swapchain pixels on the CPU.
 struct LinuxHDR {
+  // A swapchain cannot share the GLX drawable. The borderless child is
+  // exclusively Vulkan's. With no event mask it passes input to the game.
+  Display *xDisplay = nullptr;
+  X11Window child = 0;
+  bool createChild(Display *display, X11Window parent) {
+    xDisplay = display;
+    child = XCreateWindow(display, parent, 0, 0, 1, 1, 0, CopyFromParent, InputOutput,
+                          CopyFromParent, 0, nullptr);
+    if (!child) return false;
+    XSync(display, False);
+    return true;
+  }
   float peakNits = 1000;
   VkInstance instance{};
   VkSurfaceKHR surface{};
@@ -75603,8 +75615,9 @@ struct LinuxHDR {
     if (vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return false;
     instance = created;
     auto xs = info<VkXlibSurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR);
+    if (!createChild(display, window)) return false;
     xs.dpy = display;
-    xs.window = window;
+    xs.window = child;
     if (!make(vkCreateXlibSurfaceKHR, instance, xs, surface)) return false;
     uint32_t count = 0;
     if (vkEnumeratePhysicalDevices(instance, &count, nullptr) != VK_SUCCESS || !count) return false;
@@ -75841,7 +75854,10 @@ struct LinuxHDR {
     width = height = slot = 0;
   }
   bool resize(int w, int h) {
+    if (w <= 0 || h <= 0 || w > 65535 || h > 65535 || !child) return false;
     if (chain) release();
+    XResizeWindow(xDisplay, child, (unsigned)w, (unsigned)h);
+    XSync(xDisplay, False);  // the WSI query must see the new drawable size
     VkSurfaceCapabilitiesKHR caps;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps) != VK_SUCCESS ||
         !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || !(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
@@ -75912,13 +75928,21 @@ struct LinuxHDR {
     if (device) vkDestroyDevice(device, nullptr);
     if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
     if (instance) vkDestroyInstance(instance, nullptr);
+    if (child) {
+      XDestroyWindow(xDisplay, child);
+      XSync(xDisplay, False);
+    }
     const float peak = peakNits;
     *this = LinuxHDR();
     peakNits = peak;
   }
   bool open(Display *display, X11Window window, int w, int h) {
     if (instance) close();
-    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) return true;
+    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) {
+      XMapWindow(display, child);
+      XFlush(display);
+      return true;
+    }
     close();
     return false;
   }
@@ -76057,17 +76081,18 @@ struct DesktopOutput {
       if (hdr.present()) return true;
 #endif
     }
+#ifdef __linux__
+    // Restore ownership of the parent pixels before the GLX fallback draw.
+    hdr.close();
+#endif
     map.output(0, 0, white, peak);
     fprintf(stderr, "HDR presentation failed. Returning to SDR.\n");
-#ifdef _WIN32
-    // hdrPresent and hdrBegin release failed resources and remember the display.
+#ifdef __linux__
+    probed = true;
+#endif
     map.close();
     R.outputMode = 0;
     R.headroom = 1;
-#else
-    close();
-    probed = true;
-#endif
     return false;
   }
 #else
@@ -77014,6 +77039,8 @@ struct Window {
     while (XPending(dpy) > 0) {
       XEvent ev;
       XNextEvent(dpy, &ev);
+      // A presentation child may receive its own map and configure events.
+      if ((ev.type == MapNotify || ev.type == UnmapNotify || ev.type == ConfigureNotify) && ev.xany.window != win) continue;
       if (ev.type == ClientMessage && (Atom)ev.xclient.data.l[0] == wmDelete) {
         quit = true;
         continue;
