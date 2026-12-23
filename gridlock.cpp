@@ -81500,6 +81500,9 @@ struct Stage {
   Prog surface, focus;
   Panel panel;
   Body mesh;
+  float lastOpen = -1, lastReach = -1;
+  vec3 lastSkin{}, lastCuff{};
+  static constexpr float hingeStart = .245f;
   GLuint vao = 0, vb = 0, ib = 0;
   void init() {
     if (vao) return;
@@ -81565,12 +81568,8 @@ struct Stage {
   void draw(GLuint target, float t, float motion, vec2 mouse, float press, const IFone::Frame &f, const GLuint *shots) {
     const int w = road.w, h = road.h;
     panel.draw(f, t, road.tex, shots);
-    const float lift = smooth(0, .28f, motion), open = smooth(.245f, .758f, motion), reach = smooth(.092f, .29f, motion);
+    const float lift = smooth(0, .28f, motion), open = smooth(hingeStart, .758f, motion), reach = smooth(.092f, .29f, motion);
     const float settle = smooth(.47f, 1, motion), swing = sinf(open * PI);
-    mesh.v.clear();
-    mesh.i.clear();
-    Chassis{mesh}.build(open);
-    hands(mesh, open, reach, player.look.skin, player.look.top);
     // The wrist lifts the closed cover first. Draw the hinge toward the centre
     // of the frame while the left leaf swings through and both hands settle.
     const float x = -37 * (1 - smooth(.15f,.89f,open)) + 42 * (1 - lift) + sinf(t * 1.17f) * .32f;
@@ -81591,9 +81590,23 @@ struct Stage {
     glClearColor(0,0,0,0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vb);
-    glBufferData(GL_ARRAY_BUFFER, mesh.v.size() * sizeof(Body::Vertex), mesh.v.data(), GL_STREAM_DRAW);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.i.size() * sizeof(uint32_t), mesh.i.data(), GL_STREAM_DRAW);
+    // When the grip settles, only the wrist matrix, finger light and screen
+    // change. Keep the articulated pose on the GPU until a joint moves.
+    const vec3 skin = player.look.skin, cuff = player.look.top;
+    auto same = [](vec3 a, vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    if (open != lastOpen || reach != lastReach || !same(skin, lastSkin) || !same(cuff, lastCuff)) {
+      mesh.v.clear();
+      mesh.i.clear();
+      Chassis{mesh}.build(open);
+      hands(mesh, open, reach, skin, cuff);
+      glBindBuffer(GL_ARRAY_BUFFER, vb);
+      glBufferData(GL_ARRAY_BUFFER, mesh.v.size() * sizeof(Body::Vertex), mesh.v.data(), GL_STREAM_DRAW);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.i.size() * sizeof(uint32_t), mesh.i.data(), GL_STREAM_DRAW);
+      lastOpen = open;
+      lastReach = reach;
+      lastSkin = skin;
+      lastCuff = cuff;
+    }
     surface.use();
     surface.m("uModel", model);
     surface.m("uClip", clip);
@@ -82309,7 +82322,10 @@ struct Shell : Host {
     aspect = w / (float)h;
     gallery.pump(os);
     // The tap handler runs inside draw(). Submit it before the next event can quit the game.
-    const Frame &screen = os.draw();
+    // The boot clock advances in tick(). Both screens face inward while the
+    // hinge is shut. Build the first visible frame at its actual boot time.
+    static const Frame blank;
+    const Frame &screen = motion <= IFoneCase::Stage::hingeStart && !os.ready() ? blank : os.draw();
     gallery.capture(stage.road, os);
     vec2 mouse = cursorVisible > 0 || pressed ? cursor : vec2{-200,-200};
     const float pulse = ::smooth(0, .032f, touchAge) * (1 - ::smooth(.032f, .174f, touchAge));
