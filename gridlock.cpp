@@ -32736,7 +32736,7 @@ struct Pen {
   // grid(); wall: only the fold, seen from inside the hole.
   struct Carve {
     float depth = 0;
-    bool roll = false, wall = false;
+    bool roll = false, wall = false, pressed = false;
     int sides = 0;
     Finish fold = S(0x050506, M_PLAIN, .95f);
   };
@@ -32882,7 +32882,19 @@ struct Pen {
       if (id >= 0) return (uint32_t)id;
       const Pt &t = pt(i);
       const vec3 n = t.n * sg, o = norm(out[i]);
-      if (!deep) {
+      if (c.pressed) {
+        // A pressed licence recess slopes toward the plate. The radius at
+        // the lip meets the bumper, and its foot sits inside the painted floor.
+        m.st = keep;
+        vec3 lip = t.p - o * .0024f - n * .0022f;
+        if (!deep) {
+          id = (int)m.vert(t.p, n, {0, 0});
+          m.vert(lip, norm(n - o), {0, 0});
+        } else {
+          id = (int)m.vert(c.roll ? lip : t.p, norm(n * .38f - o), {0, 0});
+          m.vert(t.p - o * .009f - n * (c.depth + .001f), norm(n * .55f - o), {0, 0});
+        }
+      } else if (!deep) {
         m.st = keep;
         id = (int)m.vert(t.p, n, {0, 0});
         m.st.col = keep.col * .55f;
@@ -34889,7 +34901,7 @@ struct CarBuild {
   }
   struct Cut {
     float off = 0, depth = .018f;
-    bool roll = true, wall = false, in = false;
+    bool roll = true, wall = false, in = false, pressed = false;
     int sides = 0;
     float (*bump)(float u, float w) = nullptr;
   };  // off: metres outside the metal; bump: added to it from place to place
@@ -34918,6 +34930,7 @@ struct CarBuild {
     q.depth = hi || c.wall ? c.depth : 0;
     q.roll = c.roll && hi;
     q.wall = c.wall;
+    q.pressed = c.pressed;
     q.sides = (v1 == (int)skinV.size() - 1 ? c.sides & 8 : 0) | (v0 == 0 ? c.sides & 4 : 0) | (u0 == 0 ? c.sides & 1 : 0);
     if (c.wall) q.fold = k.m.st;
     k.in = c.in;
@@ -35042,6 +35055,23 @@ struct CarBuild {
     e.off = -depth;
     e.depth = 0;
     cut(k, z, e);
+    addMesh(d, t);
+    addMesh(d, t, true);
+  }
+  void plateWell(Mesh &d, const Zone &z, float depth) {
+    taken.push_back(z);
+    open.push_back(shrunk(z, -.006f));  // keep the dark shut-line backing outside the well
+    Mesh t;
+    Pen k(&t);
+    k.m.st = paint;
+    Cut rim;
+    rim.wall = rim.pressed = true;
+    rim.depth = depth;
+    cut(k, shrunk(z, -seam), rim);
+    Cut base;
+    base.off = -depth;
+    base.depth = 0;
+    cut(k, z, base);
     addMesh(d, t);
     addMesh(d, t, true);
   }
@@ -36298,7 +36328,7 @@ struct CarBuild {
     const Zone lidR = less(tail({{-1, .7235f}, bz(.36f, .7235f), bz(.70f, .82f), {bT, .95f}, {bT, 3}, {-1, 3}}, .004f), rear_);
     const Zone plateR = tail({{-1, .332f}, {.196f, .332f}, {.214f, .350f}, {.222f, .530f}, {-1, .535f}}, .012f);
     Zone bumpR = both(below({{0, .7195f}, {bS - .02f, .7185f}, {bS + .02f, .660f}, {bS + .06f, .648f}, {bS + .7f, .622f}}, true), [=](const At &a) { return axr - a.x; });
-    hole(o.part[VP_BUMP_R], plateR, .022f, paint, paint);
+    plateWell(o.part[VP_BUMP_R], plateR, .022f);
     panel(o.part[VP_BUMP_R], o.part[VP_BUMP_R], less(bumpR, plateR), paint);
     const float ws = .766f;
     const Zone red = both(shrunk(rear_, .003f), [=](const At &a) { return a.w - ws; }), clear = both(shrunk(rear_, .003f), [=](const At &a) { return ws - .003f - a.w; });
@@ -36575,7 +36605,7 @@ struct CarBuild {
     const Zone bumpR = both(below({{0, .586f}, {bz(.6f, .58f).x, .586f}, {bS, .586f}, {bS + .2f, .570f}, {bS + .6f, .560f}}, true), [=](const At &a) { return c.axR - a.x; });
     // The pair of moulded recesses sit above the rear lip, with a rising painted floor in each.
     const Zone slots = tail({{.008f, .278f}, {.584f, .280f}, {.607f, .294f}, {.608f, .326f}, {.587f, .333f}, {.008f, .329f}}, .014f);
-    hole(o.part[VP_TRUNK], plateR, .018f, paint, paint);
+    plateWell(o.part[VP_TRUNK], plateR, .018f);
     if (hi) {
       hole(o.part[VP_BUMP_R], slots, .040f, paint, gloss);
       ribbon(o.part[VP_BUMP_R], o.part[VP_BUMP_R], slots, .0015f, .004f, paint, .00083f, .004f);
@@ -36723,7 +36753,7 @@ struct CarBuild {
     const Zone plateR = tail({{-1, .380f}, {.180f, .380f}, {.200f, .400f}, {.200f, .535f}, {-1, .540f}}, .014f);
     const float bS = bx(-1.80f, .60f).x;
     const Zone bumpR = both(below({{0, .598f}, {bz(.4f, .59f).x, .598f}, {bz(.5f, .59f).x, .612f}, {bS, .612f}, {bS + .15f, .600f}, {bS + .6f, .600f}}, true), [=](const At &a) { return c.axR - a.x; });
-    hole(o.part[VP_BUMP_R], plateR, .020f, paint, paint);
+    plateWell(o.part[VP_BUMP_R], plateR, .020f);
     panel(o.part[VP_BUMP_R], o.part[VP_BUMP_R], less(less(bumpR, plateR), rear_), paint);
     lampCase(o.body, o.body, o.pane[VP_BUMP_R], o.pane[VP_BUMP_R], rear_, .042f, S(0x1b1c1f, M_PLAIN, .30f), S(0x141517, M_PLAIN, .30f), S(0xdfe4e6, M_PANE, .03f, 0, -.05f));
     {
@@ -36903,7 +36933,7 @@ struct CarBuild {
     const float bS = bx(-1.95f, .67f).x;
     const Zone plateR = tail({{-1, .385f}, {.185f, .385f}, {.205f, .405f}, {.205f, .540f}, {-1, .545f}}, .014f);
     const Zone bumpR = both(below({{0, .684f}, {bz(.72f, .67f).x, .684f}, {bS, .684f}, {bS + .15f, .575f}, {bS + .7f, .548f}}, true), [=](const At &a) { return c.axR - a.x; });
-    hole(o.part[VP_BUMP_R], plateR, .022f, paint, paint);
+    plateWell(o.part[VP_BUMP_R], plateR, .022f);
     panel(o.part[VP_BUMP_R], o.part[VP_BUMP_R], less(less(bumpR, plateR), rear_), paint);
     lampCase(o.body, o.body, o.pane[VP_BUMP_R], o.pane[VP_BUMP_R], rear_, .036f, S(0x3c0508, M_PLAIN, .4f), S(0x2a0406, M_PLAIN, .4f), S(0xe8eaea, M_PANE, .03f, 0, -.05f));
     {
