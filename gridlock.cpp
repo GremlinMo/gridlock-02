@@ -4122,7 +4122,7 @@ struct Renderer {
         if (ms > .05f && ms < 10000) {
           ms = std::min(ms, 400.f);
           gpuMs = gpuMs == 0 ? ms : lerp(gpuMs, ms, .2f);
-          pace();
+          pace(ms);
         }
       }
     }
@@ -4151,7 +4151,7 @@ struct Renderer {
   float sceneScale(int w, int h) {
     if (applied != quality) {
       applied = quality;
-      calm = 0;
+      calm = samples = atSample = 0;
       gpuMs = 0;
       scale = software && quality != NATIVE ? .65f : 1.f;
       lite = quality == PERFORMANCE || (software && quality != NATIVE);
@@ -4161,32 +4161,46 @@ struct Renderer {
     const float pixels = software ? 960 * 540 : quality == PERFORMANCE ? 1280 * 720 : 2560 * 1440;
     return scale * std::min(1.f, sqrtf(pixels / (w * (float)h)));
   }
-  void pace() {
+  // GPU queries arrive three frames apart. A one-off stall (for instance the driver
+  // compiling a shader) must not send us through another expensive target allocation.
+  float recent[5] = {};
+  int samples = 0, atSample = 0;
+  void pace(float ms) {
     if (dozing || quality == NATIVE) {
-      calm = 0;
+      calm = samples = atSample = 0;
       return;
     }
-    if (++calm < (gpuMs > budget * 1.35f ? 5 : 12)) return;
+    recent[atSample] = ms;
+    atSample = (atSample + 1) % 5;
+    samples = std::min(samples + 1, 5);
+    ++calm;
+    if (samples < 5) return;
+    float window[5];
+    std::copy(recent, recent + 5, window);
+    std::sort(window, window + 5);
+    const float cost = (window[1] + window[2] + window[3]) / 3.f;
+    if (calm < (cost > budget * 1.35f ? 5 : 12)) return;
     float s = scale;
-    if (gpuMs > budget) {
+    if (cost > budget) {
       if (scale > .55f)
         s = std::max(.55f, scale * .88f);
-      else if (!lite && gpuMs > budget * 1.1f) {
+      else if (!lite && cost > budget * 1.1f) {
         lite = true;
-        calm = 0;
+        calm = samples = atSample = 0;
       }
-    } else if (gpuMs < budget * .62f && calm > 60) {
+    } else if (cost < budget * .62f && calm > 60) {
       if (scale < 1)
         s = std::min(1.f, scale / .88f);
-      else if (lite && quality != PERFORMANCE && gpuMs < budget * .3f) {
+      else if (lite && quality != PERFORMANCE && cost < budget * .3f) {
         lite = false;
-        calm = 0;
+        calm = samples = atSample = 0;
       }
     }
     if (s != scale) {
-      gpuMs *= s * s / (scale * scale);
       scale = s;
-      calm = 0;
+      calm = samples = atSample = 0;
+      // The old-size queries are already in flight. They do not measure the new targets.
+      for (bool &q : tqOn) q = false;
     }
   }
 
