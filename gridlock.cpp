@@ -370,6 +370,7 @@ double now();
 void nap(double seconds);
 
 static std::wstring utf16(const char *s);
+static std::string regionalDate(int year, int month, int day, bool &h24);
 void logTo(const char *file);  // stderr of a program without a console
 const char *home();            // folder for saved games, with forward slashes, or ""
 bool replaceFile(const char *from, const char *to);
@@ -1029,10 +1030,10 @@ static std::string fmt(const char *f, ...) {
   va_end(a);
   return b;
 }
-static std::string commas(long v) {
-  std::string s = std::to_string(v < 0 ? -v : v);
-  for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert(i, ",");
-  return v < 0 ? "-" + s : s;
+static std::string commas(long long v) {
+  std::string s = std::to_string(v);
+  for (int i = (int)s.size() - 3; i > (v < 0 ? 1 : 0); i -= 3) s.insert(i, ",");
+  return s;
 }
 
 // Controls, indexed by game key. `hit` is true for exactly one simulation tick. A key means different things on foot, on a board and at the wheel.
@@ -2193,36 +2194,55 @@ struct Prog {
 enum Unit { TU_NOISE, TU_ATLAS, TU_REFL, TU_SHADOW, TU_WEAR, TU_LDAT, TU_LIDX, TU_WAVE, TU_WORDS, TU_DEF, TU_A, TU_B, TU_C, TU_D, TU_E, TU_LEAF, TU_METER };
 static GLuint compileStage(GLenum t, const char *name, const char *src, bool common, const std::string &defs) {
   GLuint s = glCreateShader(t);
+  if (!s) {
+    fprintf(stderr, "cannot create shader %s\n", name);
+    return 0;
+  }
   const char *p[4] = {"#version 410 core\n", defs.c_str(), common ? GLSL_COMMON : "", src};
   glShaderSource(s, 4, p, nullptr);
   glCompileShader(s);
-  GLint ok;
+  GLint ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
   if (!ok) {
-    char log[4096];
+    char log[4096]{};
     glGetShaderInfoLog(s, sizeof log, nullptr, log);
     fprintf(stderr, "shader %s failed:\n%s\n", name, log);
-    exit(1);
+    glDeleteShader(s);
+    return 0;
   }
   return s;
 }
-static Prog makeProg(const char *name, const char *vs, const char *fs, const std::string &defs = "", bool vsCommon = false, bool fsCommon = true) {
+// Optional display passes can fall back to the window framebuffer if shader creation fails.
+static Prog makeProg(const char *name, const char *vs, const char *fs, const std::string &defs = "", bool vsCommon = false,
+                     bool fsCommon = true, bool optional = false) {
   Prog p;
-  p.id = glCreateProgram();
-  GLuint a = compileStage(GL_VERTEX_SHADER, name, vs, vsCommon, defs), b = compileStage(GL_FRAGMENT_SHADER, name, fs, fsCommon, defs);
-  glAttachShader(p.id, a);
-  glAttachShader(p.id, b);
-  glLinkProgram(p.id);
-  GLint ok;
-  glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
-  if (!ok) {
-    char log[4096];
-    glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
-    fprintf(stderr, "link %s failed:\n%s\n", name, log);
-    exit(1);
+  GLuint a = compileStage(GL_VERTEX_SHADER, name, vs, vsCommon, defs);
+  GLuint b = a ? compileStage(GL_FRAGMENT_SHADER, name, fs, fsCommon, defs) : 0;
+  if (a && b) {
+    p.id = glCreateProgram();
+    if (p.id) {
+      glAttachShader(p.id, a);
+      glAttachShader(p.id, b);
+      glLinkProgram(p.id);
+      GLint ok = 0;
+      glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
+      if (!ok) {
+        char log[4096]{};
+        glGetProgramInfoLog(p.id, sizeof log, nullptr, log);
+        fprintf(stderr, "link %s failed:\n%s\n", name, log);
+        glDeleteProgram(p.id);
+        p.id = 0;
+      }
+    } else {
+      fprintf(stderr, "cannot create program %s\n", name);
+    }
   }
-  glDeleteShader(a);
-  glDeleteShader(b);
+  if (a) glDeleteShader(a);
+  if (b) glDeleteShader(b);
+  if (!p.id) {
+    if (!optional) exit(1);
+    return p;
+  }
   GLuint k = glGetUniformBlockIndex(p.id, "Frame");
   if (k != GL_INVALID_INDEX) glUniformBlockBinding(p.id, k, 0);
   p.use();
@@ -4640,7 +4660,8 @@ struct DisplayMap {
   bool prepare(int w, int h) {
     if (w <= 0 || h <= 0) return false;
     if (canvas.fb && w == canvas.w && h == canvas.h) return true;
-    if (!finish.id) finish = makeProg("HDR output", VS_FULL, FS_DISPLAY, "", false, false);
+    if (!finish.id) finish = makeProg("HDR output", VS_FULL, FS_DISPLAY, "", false, false, true);
+    if (!finish.id) return false;
     Renderer::freeTarget(canvas);
     canvas = Renderer::makeTarget(w, h, GL_RGBA16F, false);
     const bool ready = canvas.fb && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -58544,7 +58565,7 @@ struct TrickRec {
   bool valid = false, bail = false;
   long t0 = 0, t1 = 0;
   std::string title;
-  long pts = 0;
+  long long pts = 0;
   struct Ev {
     long t;
     int type;
@@ -58589,7 +58610,7 @@ struct Skater {
   std::vector<Safe> trail;
   float safeT = 0, resetT = 9;  // recent spots on open ground, newest last
   Combo cb;
-  long score = 0, best = 0, shown = 0;
+  long long score = 0, best = 0, shown = 0;
   std::vector<Popup> pops;
   std::string banner;
   float bannerT = 9;
@@ -58651,7 +58672,7 @@ struct Skater {
   }
   void bank() {
     if (!cb.on) return;
-    long v = (long)cb.base * std::max(1, cb.mult);
+    long long v = (long long)cb.base * std::max(1, cb.mult);
     score += v;
     best = std::max(best, v);
     int m = cb.mult;
@@ -58678,7 +58699,7 @@ struct Skater {
     rec.bail = bail;
     rec.title = comboTitle();
     if (rec.title.empty()) rec.title = why;
-    rec.pts = (long)cb.base * std::max(1, cb.mult);
+    rec.pts = (long long)cb.base * std::max(1, cb.mult);
     last = rec;
   }
 
@@ -71096,6 +71117,7 @@ struct Missions {
   CastMember act[8];
   Race race;
   Driver drv[8];
+  long long scoreStart = 0;  // large saved scores lose single points if kept in a float
   float num[8] = {}, nurseHp = 0, tipT = 0, stuckT = 0;
   int nurseV = -1, pull = -1;
   std::vector<int> goons;
@@ -71300,6 +71322,7 @@ struct Missions {
   struct Save {
     int m = -1, st = 0, kind = 0, cnt = 0;
     vec3 p, col;
+    long long scoreStart = 0;
     float yaw = 0, heat = 0, health = 1, num[8] = {};
     int slot = 0;
   } save;
@@ -71317,11 +71340,13 @@ struct Missions {
     save.col = c->col;
     save.yaw = c->yaw();
     save.heat = hero.heat;
+    save.scoreStart = scoreStart;
     std::copy(num, num + 8, save.num);
   }
   void resume() {
     st = save.st;
     cnt = save.cnt;
+    scoreStart = save.scoreStart;
     std::copy(save.num, save.num + 8, num);
     act[0].on = false;
     W.stream(save.p, {0, 0, 0}, true);
@@ -71806,7 +71831,7 @@ void Missions::script(float dt) {
           phone(C_MINA, "Dex! Behind you! No, phone. The man from Permits is here with a clipboard.");
           phone(C_MINA, "He says a block party needs a 'cultural component'. You are the cultural component.", 5);
           cnt = (int)sk8.recent.size();
-          num[0] = (float)sk8.score;
+          scoreStart = sk8.score;
         }
         task("Show Mina a kickflip: SPACE to jump, then J");
         if (hero.mode != PM_BOARD) task("Press G to get on the board");
@@ -71825,11 +71850,11 @@ void Missions::script(float dt) {
       } else {
         if (fresh) {
           phone(C_MINA, "He's tapping his foot, Dex. String a few together. Big finish!");
-          num[0] = (float)sk8.score;
+          scoreStart = sk8.score;
         }
         noGoal("Bank 800 points of tricks. Chain them for a multiplier");
         gDash.countName = "POINTS";
-        gDash.count = (int)(sk8.score - (long)num[0]);
+        gDash.count = (int)std::clamp(sk8.score - scoreStart, 0LL, 999999999LL);
         gDash.countMax = 800;
         if (gDash.count >= 800) {
           phone(C_MINA, "He stamped it! He stamped my HAND, but it counts!", 1);
@@ -73278,16 +73303,16 @@ void Missions::tricks(float dt) {
   const TrickDef &d = SPOTS[cnt];
   if (fresh) {
     num[0] = d.time;
-    num[1] = (float)sk8.score;
+    scoreStart = sk8.score;
     gDash.say(d.name, fmt("%s points in %.0f seconds", commas(d.score).c_str(), d.time), 0xff8ad0, 2.5f);
     sk8.recent.clear();
   }
   num[0] -= dt;
-  long got = sk8.score - (long)num[1];
+  long long got = sk8.score - scoreStart;
   bool open_ = sk8.cb.on;
   gDash.timer = std::max(0.f, num[0]);
   gDash.countName = "POINTS";
-  gDash.count = (int)got;
+  gDash.count = (int)std::clamp(got, 0LL, 999999999LL);
   gDash.countMax = (int)d.score;
   noGoal("Skate or ride: bank the points before the time is up");
   beacons.add(onLand(d.p), .6f, 0xff8ad0, false);
@@ -75226,7 +75251,7 @@ struct Hud {
       g.track = .06f;
       ink.text(FN_CAPS, 11.5f, q + 7, y + 8.5f, C(Ink::NIGHT), "SWITCH", -1, g);
     }
-    std::string n = commas((long)(shown + .5));
+    std::string n = commas((long long)(shown + .5));
     float kick = scoreT == 0 && shown != was_ ? 1.05f : 1;
     ink.text(FN_STEN, 45 * kick, x - 1, y + 42, C(0xffffff), n, -1, ol(3, Ink::NIGHT, 2.5f));
     float h = 72;
@@ -76921,7 +76946,8 @@ static Chart chart;
 
 struct SaveData {
   uint64_t jobs = 0, guns = 1, tapes = 0, jumps = 0, races = 0, spots = 0, list = 0, known = 0;
-  long cash = 40, earned = 0, score = 0, combo = 0;  // sets of small numbers, a bit for each. list: what Lorraine still wants; known: lessons he needs no more
+  long cash = 40;
+  long long earned = 0, score = 0, combo = 0;  // sets of small numbers, a bit for each. list: what Lorraine still wants; known: lessons he needs no more
   int weapon = 0, ammo[WP_N] = {}, pick = 0, bought = 0, stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0, told[Hud::L_N] = {}, coach[3] = {};
   std::vector<std::pair<int, unsigned>> rides;
   std::vector<std::string>
@@ -77002,6 +77028,7 @@ struct SaveOut {
   }
   static std::string say(double v) { return fmt(v == floor(v) && fabs(v) < 1e15 ? "%.0f" : "%.7g", v); }
   static std::string say(float v) { return fmt("%.6g", v); }
+  static std::string say(long long v) { return std::to_string(v); }
   static std::string say(long v) { return std::to_string(v); }
   static std::string say(int v) { return std::to_string(v); }
   static std::string say(bool v) { return v ? "1" : "0"; }
@@ -77353,7 +77380,8 @@ struct Tally {  // since the game was started
   double way[4] = {};
   int stolen = 0, crashes = 0, wrecks = 0, busts = 0, wipes = 0;
   float air = 0, top = 0;
-  long earned = 0, cashWas = 40;
+  long long earned = 0;
+  long cashWas = 40;
   double secs = 0;
   float airT = 0;
   vec3 last;
@@ -78816,7 +78844,10 @@ struct Game {
     return v;
   }
   void frame(float dt, GLuint fb, int pw, int ph, float scale) {
-    if (in.hit[K_PERF]) meter = FrameMeter{!meter.on};
+    if (in.hit[K_PERF]) {
+      in.hit[K_PERF] = false;  // a high-refresh frame may run no simulation ticks
+      meter = FrameMeter{!meter.on};
+    }
     dt = std::min(dt, .05f);
     View v = advance(dt);
     mix();
@@ -78950,27 +78981,24 @@ struct Pacer {
       }
     }
   }
-  // Seconds to hold a finished picture back so that it goes out on the right beat. Whether handing it over waits for the screen differs from system to system:
-  // if it does, flip tells where the beat is, and if not, an even distance to the last one has to do; the hair less lets a delay that crept in wear off.
-  double wait(double t) {
 #ifndef __APPLE__
-    // Absolute deadlines avoid accumulating sleep jitter. Leave a small lead
-    // for the swap to meet vblank. Rebase after stalls, drags and restores.
+  // Submit the finished image immediately. HDR conversion, GPU interop and
+  // a blocking swap all count towards the interval. Only sleep what remains
+  // before the next input sample, on an absolute clock to avoid timer drift.
+  double idle(double now) {
     const double interval = 1 / hz;
-    if (flip == 0 || t - flip > 2 * interval) {
-      due = t;
-      return 0;
-    }
-    if (fabs(due - flip) > interval * .7) due = flip;
+    if (due <= 0 || last < due - interval || last > due + interval) due = last;
     due += interval;
-    if (t > due + interval * .5) due = t;
-    return std::max(0., due - t - (loose ? 0. : .002));
+    if (now >= due + interval) due = now;  // don't burst after a stall or restore
+    return std::max(0., due - now);
+  }
 #else
+  // Hold a finished picture back so it goes out on the right display beat.
+  double wait(double t) {
     double e = (each > 1 || loose) && flip > 0 ? std::max(flip + (each - .45) / hz, due + (each - .002) / hz) : t;
     if (e < t || e - t > .1) e = t;
     due = e;
     return e - t;
-#endif
   }
   // The picture was handed over from a to b. For a window that nobody sees, and on some systems always, the program is not held up then: it would draw hundreds
   // a second and empty the battery. Half a second of that and the clock keeps the beat, until the screen does again.
@@ -78990,6 +79018,7 @@ struct Pacer {
     }
     flip = b;
   }
+#endif
 };
 
 #ifndef GAME_TEST
@@ -78999,6 +79028,19 @@ struct Pacer {
 // GL writes the final, top-down BT.2020/PQ picture directly into GPU memory
 // shared with Vulkan. No staging, readback or swapchain pixels on the CPU.
 struct LinuxHDR {
+  // A swapchain cannot share the GLX drawable. The borderless child is
+  // exclusively Vulkan's. With no event mask it passes input to the game.
+  Display *xDisplay = nullptr;
+  X11Window child = 0;
+  bool createChild(Display *display, X11Window parent) {
+    xDisplay = display;
+    XSetWindowAttributes attrs{};
+    child = XCreateWindow(display, parent, 0, 0, 1, 1, 0, CopyFromParent, InputOutput,
+                          CopyFromParent, CWBorderPixel, &attrs);
+    if (!child) return false;
+    XSync(display, False);
+    return true;
+  }
   float peakNits = 1000;
   VkInstance instance{};
   VkSurfaceKHR surface{};
@@ -79074,8 +79116,9 @@ struct LinuxHDR {
     if (vkCreateInstance(&ci, nullptr, &created) != VK_SUCCESS) return false;
     instance = created;
     auto xs = info<VkXlibSurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR);
+    if (!createChild(display, window)) return false;
     xs.dpy = display;
-    xs.window = window;
+    xs.window = child;
     if (!make(vkCreateXlibSurfaceKHR, instance, xs, surface)) return false;
     uint32_t count = 0;
     if (vkEnumeratePhysicalDevices(instance, &count, nullptr) != VK_SUCCESS || !count) return false;
@@ -79312,7 +79355,10 @@ struct LinuxHDR {
     width = height = slot = 0;
   }
   bool resize(int w, int h) {
+    if (w <= 0 || h <= 0 || w > 65535 || h > 65535 || !child) return false;
     if (chain) release();
+    XResizeWindow(xDisplay, child, (unsigned)w, (unsigned)h);
+    XSync(xDisplay, False);  // the WSI query must see the new drawable size
     VkSurfaceCapabilitiesKHR caps;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps) != VK_SUCCESS ||
         !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || !(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
@@ -79383,13 +79429,21 @@ struct LinuxHDR {
     if (device) vkDestroyDevice(device, nullptr);
     if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
     if (instance) vkDestroyInstance(instance, nullptr);
+    if (child) {
+      XDestroyWindow(xDisplay, child);
+      XSync(xDisplay, False);
+    }
     const float peak = peakNits;
     *this = LinuxHDR();
     peakNits = peak;
   }
   bool open(Display *display, X11Window window, int w, int h) {
     if (instance) close();
-    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) return true;
+    if (display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window) && resize(w, h)) {
+      XMapWindow(display, child);
+      XFlush(display);
+      return true;
+    }
     close();
     return false;
   }
@@ -79413,7 +79467,11 @@ struct LinuxHDR {
     glSignalSemaphoreEXT(f.toVk.gl, 0, nullptr, 1, &f.tex, &layout);
     if (glGetError()) return false;  // never submit a wait if GL could not signal
     uint32_t next;
-    VkResult r = vkAcquireNextImageKHR(device, chain, 2000000000, f.acquired, VK_NULL_HANDLE, &next);
+    // No image or semaphore signal on timeout. Give a busy compositor a
+    // second chance, with a bound so the event pump stays responsive.
+    VkResult r = vkAcquireNextImageKHR(device, chain, 50000000, f.acquired, VK_NULL_HANDLE, &next);
+    if (r == VK_TIMEOUT || r == VK_NOT_READY)
+      r = vkAcquireNextImageKHR(device, chain, 100000000, f.acquired, VK_NULL_HANDLE, &next);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
       obsolete = true;
       return true;  // the window just changed, recreate on the next frame
@@ -79444,9 +79502,8 @@ struct DesktopOutput {
 #ifdef __linux__
   LinuxHDR hdr;
   bool xThreads = true;  // Xlib thread support is a process property, not a per-window probe
-#else
-  int failedWidth = 0, failedHeight = 0;
 #endif
+  int failedWidth = 0, failedHeight = 0;
   static float nits(const char *key, float fallback, float low, float high) {
     const char *s = getenv(key);
     if (!s || !*s) return fallback;
@@ -79457,10 +79514,10 @@ struct DesktopOutput {
   void close() {
 #ifdef _WIN32
     plat::hdrClose();
-    failedWidth = failedHeight = 0;
 #else
     hdr.close();
 #endif
+    failedWidth = failedHeight = 0;
     map.close();
     R.headroom = 1;
     R.outputMode = 0;
@@ -79474,9 +79531,12 @@ struct DesktopOutput {
       if (probed) close();
       return 0;
     }
+    if (failedWidth > 0) {
+      if (w == failedWidth && h == failedHeight) return 0;
+      failedWidth = failedHeight = 0;
+      probed = false;
+    }
 #ifdef _WIN32
-    if (w == failedWidth && h == failedHeight) return 0;
-    failedWidth = failedHeight = 0;
     probed = true;
     if (!plat::hdrOpen(w, h)) {
       if (map.canvas.fb) map.close();
@@ -79502,12 +79562,9 @@ struct DesktopOutput {
     if (!map.prepare(w, h)) {
       close();
       probed = true;
-#ifdef _WIN32
-      // Creating another D3D device every frame won't fix a failed GL allocation.
-      // Retry when the window changes size or the user toggles HDR.
+      // Retry a failed allocation on resize or when the user toggles HDR.
       failedWidth = w;
       failedHeight = h;
-#endif
       return 0;
     }
     R.headroom = peak / white;
@@ -79528,17 +79585,20 @@ struct DesktopOutput {
       if (hdr.present()) return true;
 #endif
     }
+#ifdef __linux__
+    // Restore ownership of the parent pixels before the GLX fallback draw.
+    hdr.close();
+#endif
     map.output(0, 0, white, peak);
     fprintf(stderr, "HDR presentation failed. Returning to SDR.\n");
-#ifdef _WIN32
-    // hdrPresent and hdrBegin release failed resources and remember the display.
+#ifdef __linux__
+    failedWidth = map.canvas.w;
+    failedHeight = map.canvas.h;
+    probed = true;
+#endif
     map.close();
     R.outputMode = 0;
     R.headroom = 1;
-#else
-    close();
-    probed = true;
-#endif
     return false;
   }
 #else
@@ -80122,15 +80182,9 @@ struct Window {
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
   void show() {
-    double t = plat::now();
-    const double due = t + pace.wait(t);
-    if (due > t) {
-      glFlush();
-      if (t = plat::now(); t < due) plat::nap(due - t);
-      t = plat::now();
-    }
     if (!output.present()) plat::swap();
-    pace.shown(t, plat::now());
+    double idle = pace.idle(plat::now());
+    if (idle > 0) plat::nap(idle);
   }
   void picture() {
     if (busy) return;
@@ -80413,11 +80467,13 @@ struct Window {
     cmap = XCreateColormap(dpy, root, vi->visual, AllocNone);
     XSetWindowAttributes swa{};
     swa.colormap = cmap;
-    swa.background_pixel = 0;
+    // The chosen GLX visual may have a different depth from the X root.
+    // Even a zero-width border cannot inherit a pixmap of the wrong depth.
+    swa.border_pixel = swa.background_pixel = 0;
     swa.event_mask = ExposureMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
                      PointerMotionMask | StructureNotifyMask | FocusChangeMask;
     win = XCreateWindow(dpy, root, (sw - pw) / 2, (sh - ph) / 2, (unsigned)pw, (unsigned)ph, 0, vi->depth,
-                        InputOutput, vi->visual, CWColormap | CWBackPixel | CWEventMask, &swa);
+                        InputOutput, vi->visual, CWColormap | CWBackPixel | CWBorderPixel | CWEventMask, &swa);
     XFree(vi);
 
     XStoreName(dpy, win, "Gridlock '02");
@@ -80485,6 +80541,8 @@ struct Window {
     while (XPending(dpy) > 0) {
       XEvent ev;
       XNextEvent(dpy, &ev);
+      // A presentation child may receive its own map and configure events.
+      if ((ev.type == MapNotify || ev.type == UnmapNotify || ev.type == ConfigureNotify) && ev.xany.window != win) continue;
       if (ev.type == ClientMessage && (Atom)ev.xclient.data.l[0] == wmDelete) {
         quit = true;
         continue;
@@ -80608,15 +80666,9 @@ struct Window {
     R.budget = (float)std::min(13.5, 1000 / pace.hz * (pace.hz > 90 ? 1.62 : .82));
   }
   void show() {
-    double t = now();
-    const double due = t + pace.wait(t);
-    if (due > t) {
-      glFlush();
-      if (t = now(); t < due) usleep((useconds_t)((due - t) * 1e6));
-      t = now();
-    }
     if (!output.present()) glXSwapBuffers(dpy, win);
-    pace.shown(t, now());
+    double idle = pace.idle(now());
+    if (idle > 0) usleep((useconds_t)(idle * 1e6));
   }
   void picture() {
     if (busy) return;
@@ -80714,6 +80766,19 @@ static std::wstring utf16(const char *s) {
   MultiByteToWideChar(CP_UTF8, 0, s, -1, &w[0], (int)w.size());
   w.resize(wcslen(w.c_str()));
   return w;
+}
+// Read the user's regional overrides without changing CRT locale or save-file formatting.
+[[maybe_unused]] static std::string regionalDate(int year, int month, int day, bool &h24) {
+  wchar_t hours[4]{}, date[96]{};
+  h24 = !GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_ITIME, hours, 4) || hours[0] != L'0';
+  SYSTEMTIME q{};
+  q.wYear = (WORD)year;
+  q.wMonth = (WORD)month;
+  q.wDay = (WORD)day;
+  char out[384]{};
+  if (!GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &q, nullptr, date, 96) ||
+      !WideCharToMultiByte(CP_UTF8, 0, date, -1, out, (int)sizeof out, nullptr, nullptr)) return {};
+  return out;
 }
 [[noreturn]] static void fail(const char *why) {
   fprintf(stderr, "%s\n", why);
