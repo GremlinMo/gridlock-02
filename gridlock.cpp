@@ -33079,6 +33079,11 @@ struct CarBuild {
   Cuts rows() const { return hi ? Cuts{0, .12f, .25f, .38f, .5f, .6f, .7f, .753f, .807f, .86f, 1} : Cuts{0, .35f, .7f, .86f, 1}; }
   float row(float u, float w0, float v) const {
     float y1 = sh.sh(u) - sh.d.rs, a = sh.d.rs * PI / 2;
+    if (kind == VK_SPORT && w0 > y1 - sh.d.rs) {  // the top of the arch is already on the rounded shoulder
+      const float top = y1 + a;
+      y1 = lerp(y1, lerp(w0, top, .4f), smooth(y1 - sh.d.rs, y1, w0));
+      a = top - y1;
+    }
     return v < .7f ? lerp(w0, y1, v / .7f) : v < .86f ? lerp(y1, y1 + a, (v - .7f) / .16f) : lerp(y1 + a, sh.wTop(u), (v - .86f) / .14f);
   }
   Cuts cols(float x0, float x1) const {  // columns that hit the arch exactly
@@ -33166,14 +33171,18 @@ struct CarBuild {
       }
       k.m.st = dark;
       k.in = true;
+      auto liner = [&](float x, float y, float z) {
+        if (kind == VK_SPORT && !rear) y = std::min(y, sh.topY(x, z) - .014f);  // the bonnet slopes down between the wheel wells
+        return vec3{x, y, z};
+      };
       k.grid(lin(a0 - .2f, PI - a0 + .2f, hi ? 28 : 3), {0, 1}, [&](float a, float t) {
         vec3 p = P(a, .034f);
         float r = c.ra + .012f;
-        return vec3{ax + cosf(a) * r, c.wy + sinf(a) * r, lerp(p.z, zi, t)};
+        return liner(ax + cosf(a) * r, c.wy + sinf(a) * r, lerp(p.z, zi, t));
       });
       k.grid(lin(-1, 1, n(6)), {0, 1}, [&](float a, float t) {
         float r = c.ra + .014f;
-        return vec3{ax + a * r, lerp(c.y0, c.wy + sqrtf(std::max(0.f, r * r - a * a * r * r)), t), zi};
+        return liner(ax + a * r, lerp(c.y0, c.wy + sqrtf(std::max(0.f, r * r - a * a * r * r)), t), zi);
       });
     });
   }
@@ -33566,6 +33575,8 @@ struct CarBuild {
   // Panel between bumper and lid at nose or tail with rectangular openings cut in it.
   void fascia(Mesh &d, bool rear, float t0, float t1, float w0, std::vector<vec4> holes, Finish f, bool top = true) {  // hole: t0 t1 w0 w1
     std::vector<float> ue, we;
+    if (hi && kind == VK_MUSCLE && !rear)  // follow the tight return around the outside of the headlamps
+      for (float x : {2.30f, 2.325f, 2.345f, 2.365f, 2.38f}) ue.push_back(sh.uOf(x));
     for (auto &h : holes) {
       ue.push_back(h.x);
       ue.push_back(h.y);
@@ -33590,14 +33601,18 @@ struct CarBuild {
       Cuts U = mk(t0, t1, step, ue), V = mk(w0, y1, hi ? .06f : .2f, we);
       float wm = w0;
       for (auto &h : holes) wm = std::max(wm, h.w);
-      if (top)
+      const bool wedge = top && !rear && kind == VK_SPORT;
+      if (wedge) {  // the low nose meets the wing at the bottom of its first curved row
+        for (float v : rows())
+          if (v > 0) V.push_back(y1 + v);
+      } else if (top)
         for (float a : hi ? Cuts{.33f, .66f, 1, 2} : Cuts{1, 2}) V.push_back(y1 + a);
       auto P = [&](float t, float w) {
         float u = rear ? sh.L - t : t, yy = sh.sh(u) - sh.d.rs;
         if (w > y1) {
           float a = w - y1;
-          w = a <= 1 ? yy + ex * a : lerp(yy + ex, sh.wTop(u), a - 1);
-        } else if (w > wm)
+          w = wedge ? row(u, y1, a) : a <= 1 ? yy + ex * a : lerp(yy + ex, sh.wTop(u), a - 1);
+        } else if (!wedge && w > wm)
           w = wm + (w - wm) * (yy - wm) / (y1 - wm);
         const float ua = sh.uOf(archX(w, rear, rear));  // never past the edge of the wheel arch
         if (w < sh.d.wy + sh.d.ra * .98f) u = rear ? std::max(u, ua) : std::min(u, ua);
@@ -37318,7 +37333,8 @@ struct CarBuild {
     o.helmR = .172f;
     hood(1.86f, 1.165f, c.bowF * .9f);
     float w0 = .372f, w1 = .432f, l0 = .50f, l1 = sh.uOf(1.785f);
-    fascia(o.body, false, 0, sh.uOf(1.60f), c.yF + .005f, {{l0, l1, w0, w1}}, paint);
+    const float join = archX(sh.sh(0) - c.rs, false, false);  // let the wing follow the arch down to the last row of the nose
+    fascia(o.body, false, 0, sh.uOf(join), c.yF + .005f, {{l0, l1, w0, w1}}, paint);
     headlamp(l0, l1, w0, w1, .07f, {{.58f, .402f, .026f}, {.67f, .404f, .026f}, {.76f, .406f, .024f}}, sh.uOf(1.86f), l1, S(0x1a1c1f, M_PLAIN, .3f));
     bumper(false, .125f, c.yF, .62f, .165f, .285f, paint, .008f);
     if (hi)
@@ -37330,7 +37346,7 @@ struct CarBuild {
         });
       });
     const Edge a = line(.90f, .985f), d = line(-.52f, -.50f);
-    wing(o.body, .96f, 1.60f, a, false);
+    wing(o.body, .96f, join, a, false);
     wing(o.body, -1.75f, -.505f, d, true);
     arches(S(0x141517, M_PLAIN, .5f));
     door(0, d, a, inner, -.36f, .625f);
@@ -37467,10 +37483,23 @@ struct CarBuild {
     inner = S(0x1c1d20, M_PLAIN, .6f);
     handleF = chrome;
     setHelm(.50f, .28f);
-    hood(2.36f, .74f, c.bowF * .8f);
+    // Narrow the return as the wing turns inward, keeping the bonnet edge straight up to the corner.
+    const size_t wrapCount = c.over.size();
+    sh.d.over.insert(sh.d.over.end(), {{1.91f, .10f}, {2.13f, .080f}, {2.28f, .048f}, {2.36f, .029f}});
+    hood(2.31f, .74f, c.bowF * .8f);
     trunk(-2.36f, -2.12f, c.bowR * .5f, .0f, 0);
     float w0 = .575f, w1 = .725f;
     fascia(o.body, false, 0, sh.uOf(2.20f), c.yF + .004f, {{0, .80f, w0, w1}}, paint);
+    if (hi)  // lower flange of the rain channel under the curved shut line
+      both(o.body, [&](Pen &k) {
+        k.hy = 0;
+        k.m.st = S(paint.col * .16f, M_CARPAINT, .8f);
+        k.grid(cuts(.67f, 1.09f, .024f), {-.004f, .028f}, [&](float u, float v) {
+          vec3 p = sh.tub(u, sh.wTop(u) + v);
+          p.y -= .016f;
+          return p;
+        });
+      });
     grille(0, .80f, w0, w1, 0, 9, S(0x2c2e31, M_METAL, .4f, 0, .4f), .07f, .43f);
     surround(o.body, false, 0, .80f, w0, w1, .012f, chrome);
     pair(o.part[VP_LAMP_L], o.part[VP_LAMP_R], [&](Pen &k) {
@@ -37528,6 +37557,7 @@ struct CarBuild {
     surround(o.body, true, 0, .84f, .59f, .77f, .010f, chrome);
     const Edge a = line(.60f, .605f), d = line(-.70f, -.74f);
     wing(o.body, .60f, 2.20f, a, false);
+    sh.d.over.resize(wrapCount);  // preserve the door's original spline tangent
     wing(o.body, -2.20f, -.735f, d, true);
     arches(paint);
     door(0, d, a, inner, -.55f, .735f);
