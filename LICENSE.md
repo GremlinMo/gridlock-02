@@ -10,7 +10,9 @@
 
 Separate contributors worked on the [Linux port](https://github.com/OminousIndustries/gridlock-02/pull/1), the [Windows port](https://github.com/OminousIndustries/gridlock-02/pull/3) and additions in this fork. This notice records permission for the original repository. It makes no claims on behalf of those contributors or the owners of third-party names, artwork or music. If you need formal terms for a particular use, ask the relevant rights holders.
 
-The [Linux and Windows downloads](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.1-choom) include `THIRD-PARTY-NOTICES.txt` with the terms for the bundled runtime libraries.
+The [Linux and Windows downloads](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.1.0-choom) include `THIRD-PARTY-NOTICES.txt` with the terms for the bundled runtime libraries and for Jolt Physics.
+
+`gridlock.cpp` contains [Jolt Physics](https://github.com/jrouwe/JoltPhysics), Copyright 2021 Jorrit Rouwe, under the MIT licence. The full text stands at the top of that part of the file. The movement clips from [Mesh2Motion](https://mesh2motion.org) are CC0.
 
 ## The Discord exchange
 

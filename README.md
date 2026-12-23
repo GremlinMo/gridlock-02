@@ -3,19 +3,19 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/GRIDLOCK-02-v1.0.1-choom-linux-x86_64.tar.gz"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/tap-linux.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/get-linux.png" alt="Download GRIDLOCK ’02 for Linux x86-64, tar.gz"></picture></a>
+  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/GRIDLOCK-02-v1.1.0-choom-linux-x86_64.tar.gz"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/tap-linux.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/get-linux.png" alt="Download GRIDLOCK ’02 for Linux x86-64, tar.gz"></picture></a>
   <a href="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/50328db64a4f446f735cad111561a8514cd3a923/one-file.mp4"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/tap-trailer.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/50328db64a4f446f735cad111561a8514cd3a923/one-file-play.png" alt="Download One C++ File, 45 seconds, 1080p60 MP4"></picture></a>
-  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/GRIDLOCK-02-v1.0.1-choom-windows-x86_64.zip"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/tap-windows.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/get-windows.png" alt="Download GRIDLOCK ’02 for Windows x86-64, ZIP"></picture></a>
+  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/GRIDLOCK-02-v1.1.0-choom-windows-x86_64.zip"><picture><source media="(max-width: 676px)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/tap-windows.png"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/get-windows.png" alt="Download GRIDLOCK ’02 for Windows x86-64, ZIP"></picture></a>
 </p>
 
 <p align="center">
   <strong><a href="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/50328db64a4f446f735cad111561a8514cd3a923/one-file.mp4">One C++ File</a></strong> · 45 s · 1080p60 · 49.4 MB<br>
-  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.1-choom">Play</a> · <a href="https://ifone.vercel.app/"><strong>Try IFONE</strong></a> · <a href="#controls">Controls</a> · <a href="#build-the-release">Build</a> · <a href="LICENSE.md">Permissions</a>
+  <a href="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.1.0-choom">Play</a> · <a href="https://ifone.vercel.app/"><strong>Try IFONE</strong></a> · <a href="#controls">Controls</a> · <a href="#build-the-release">Build</a> · <a href="LICENSE.md">Permissions</a>
 </p>
 
 ## New York City, fall 2002
 
-One block south of the park in Hell’s Kitchen, five Hondas are parked nose to tail. Head east and you’ll find a chain saw. Stay right where you are, press **F2** and steal a car in the tiny city inside your phone.
+One block south of the park in Hell’s Kitchen, five Hondas are parked nose to tail. Head east and you’ll find a chain saw. Wait until dark and the subway wants a word with you. Stay right where you are, press **F2** and steal a car in the tiny city inside your phone.
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/prelude-sh.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/on-46th.jpg"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/on-46th.webp" alt="A Prelude clears the taxis on West 34th. Download the jump and landing."></picture></a>
@@ -23,27 +23,28 @@ One block south of the park in Hell’s Kitchen, five Hondas are parked nose to 
   <a href="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/rpg.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/on-47th.jpg"><img width="32%" src="https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/on-47th.webp" alt="A brick facade gives way under a fire escape. Download the demolition film."></picture></a>
 </p>
 
-**GRIDLOCK ’02** is an open-world skating and driving game set in Manhattan and New Jersey. Take on twelve jobs or explore on your own. This fork of [Bijan Bowen’s original game](https://github.com/OminousIndustries/gridlock-02) generates the streets, vehicles, people, music and sound effects in [98,615 lines of C++](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/ed32ed08bf888ffa4f021ba6d1f3741d7ccf8b5e/gridlock.cpp). No asset pack required.
+**GRIDLOCK ’02** is an open-world skating and driving game set in Manhattan and New Jersey. Take on twelve jobs or explore on your own. This fork of [Bijan Bowen’s original game](https://github.com/OminousIndustries/gridlock-02) generates the streets, vehicles, people, music and sound effects in [159,712 lines of C++](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/445c7eb9c693d1b24b13dddabf1a524bda403df7/gridlock.cpp). No asset pack required. Rigid bodies run on [Jolt Physics](https://github.com/jrouwe/JoltPhysics) by Jorrit Rouwe, and some movement comes from the CC0 library of [Mesh2Motion](https://mesh2motion.org). Both are part of the file.
 
 ## Play the release
 
-| Download [v1.0.1-choom](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.1-choom) | Start playing |
+| Download [v1.1.0-choom](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.1.0-choom) | Start playing |
 | --- | --- |
-| [**Linux x86-64** · 4.4 MB](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/GRIDLOCK-02-v1.0.1-choom-linux-x86_64.tar.gz) | Extract the archive, open the folder in a terminal and run `./gridlock`. |
-| [**Windows x86-64** · 4.5 MB](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/GRIDLOCK-02-v1.0.1-choom-windows-x86_64.zip) | Choose **Extract All** on the ZIP, then open `gridlock.exe` in the extracted folder. |
+| [**Linux x86-64** · 6.0 MB](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/GRIDLOCK-02-v1.1.0-choom-linux-x86_64.tar.gz) | Extract the archive, open the folder in a terminal and run `./gridlock`. |
+| [**Windows x86-64** · 6.0 MB](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/GRIDLOCK-02-v1.1.0-choom-windows-x86_64.zip) | Choose **Extract All** on the ZIP, then open `gridlock.exe` in the extracted folder. |
 
 Both builds need **OpenGL 4.1 core**. The first launch takes a little longer while your driver compiles the shaders. Press **Tab** for controls, **F11** for full screen and **F3** to check frame times and HDR.
 
-**Upgrading from v1.0.0-choom.1?** Back up your [save folder](#save-locations) and extract the new build into a fresh folder. It reads the same save. Updates are manual. Bookmark [the latest release](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest) for the next one.
+**Upgrading?** Back up your [save folder](#save-locations) and extract the new build into a fresh folder. It reads the same save. Updates are manual. Bookmark [the latest release](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/latest) for the next one.
 
 <details>
-<summary><strong>What changed in v1.0.1-choom</strong> · Phone, demolition and saved games</summary>
+<summary><strong>What changed in v1.1.0-choom</strong> · The subway, destruction, physics, picture and sound</summary>
 
-- **IFONE** recovers usable data from damaged saves. Typed calculator functions work, map drags stay on the map and the first note of the ACID bass line plays through its attack.
-- **Lott Demolition** lets rockets pass through gaps in chain link. Two buildings falling together can both crush cars. A witness reports an incident once, and another driver’s demolition no longer raises your wanted level.
-- **Loading a save** clears pending blasts and police calls. A burning car from the title screen can’t explode in the game you just loaded.
+- **[HEADHUNT](#headhunt)** opens the subway after dark. Accept a job on your IFONE, clear the platform and take the train to the next one.
+- **Destruction** goes down to single tiles below ground. Up in the city, falling houses leave slabs and rubble you can climb, hit and drive into, and a burning car can set off its neighbours.
+- **The picture** has new lighting, materials, shadows, reflections, temporal anti-aliasing and motion blur, in the city and below it. You can switch off motion blur, glow and film grain in **Options**.
+- **Sound** has new guns, rubble, trains and voices, with the echo of the place they are in.
 
-[Full release notes and test coverage](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.1-choom)
+[Full release notes and test coverage](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.1.0-choom)
 
 </details>
 
@@ -54,17 +55,17 @@ Both builds need **OpenGL 4.1 core**. The first launch takes a little longer whi
 
 **Windows 10 or 11** needs an OpenGL driver from your GPU vendor. The executable is unsigned.
 
-Compare the result for your archive with [SHA256SUMS](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/SHA256SUMS) before running it. Run the matching command in your downloads folder.
+Compare the result for your archive with [SHA256SUMS](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/SHA256SUMS) before running it. Run the matching command in your downloads folder.
 
 ```sh
-sha256sum GRIDLOCK-02-v1.0.1-choom-linux-x86_64.tar.gz
+sha256sum GRIDLOCK-02-v1.1.0-choom-linux-x86_64.tar.gz
 ```
 
 ```powershell
-Get-FileHash .\GRIDLOCK-02-v1.0.1-choom-windows-x86_64.zip -Algorithm SHA256
+Get-FileHash .\GRIDLOCK-02-v1.1.0-choom-windows-x86_64.zip -Algorithm SHA256
 ```
 
-The published Linux build ran on Debian 13 with software rendering. The playtest covered walking, skating, a motorcycle ride, IFONE startup, full screen and saving and continuing a game. We cross-compiled the Windows build on Linux and verified the files and checksums. Only an earlier candidate ran under Wine 10. Native Windows, a physical HDR display and GPU performance remain unverified for this release.
+Both programs were built from the published file and played in a real window with software rendering: the Linux build on Debian 13, the Windows build under Wine. The playtest continued a save from v1.0.1-choom, walked the city, opened the phone and started on a subway platform with a pistol and the flashlight. Automatic players worked 17 careers below ground, visited all 17 stations and used every platform door of the train. Pictures and frame times were checked on NVIDIA cloud GPUs. The Windows build has not run on a real Windows PC, and the macOS code was not compiled for this release.
 
 </details>
 
@@ -112,6 +113,31 @@ From the same park, walk east on West 47th. Pick up both tools at the bench unde
 Try the saw on [timber](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/timber.jpg) and [steel](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/steel.jpg). Listen for the change in pitch. For the rocket launcher, press **5**, hold **Q** to aim and fire with **J**. Repeated hits can bring down smaller buildings. The openings you make persist in your save.
 
 [Chain saw · 12 s](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/chainsaw.mp4) · [HDR10](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/chainsaw-hdr.mp4) &nbsp; / &nbsp; [Four hits from the roof · 13 s](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/rpg.mp4) · [HDR10](https://raw.githubusercontent.com/donpimponnousacondom-afk/gridlock-02/839d3fa876b57789e5062aced11aea447a068730/rpg-hdr.mp4)
+
+## HEADHUNT
+
+The subway stairs all over town lead somewhere now. From about half past seven in the evening until six, green vapour comes up out of them and the gates are open. Dispatcher Marcy Klein sends jobs to your phone between eight and five.
+
+1. **Take the job.** Press **F2**, open **HEADHUNT** and accept a station. The route appears on your map. You can also walk down any open stairs without a job: press **E** at the gate.
+2. **Clear the platform.** The first wave is a slow one. Aim for the head. What you shoot, saw or blow up breaks: tiles, columns, benches, signs and the train.
+3. **Spend your pay.** Once the platform is clear, press **E** for guns, supplies and upgrades.
+4. **Ride on or go home.** Step into the train and the doors close behind you. The next stop is harder. Or take the stairs back to the street and keep the money. Running out in the middle of a wave costs a fifth of it.
+
+There are seven tools, eight kinds of dead and seventeen stops in six styles.
+
+| Key below ground | Action |
+| --- | --- |
+| Left mouse, right mouse | Fire, aim |
+| 1, 2, 3, 4 | Bat, pistol, SMG, shotgun |
+| 5, 6, T | Chain saw, rocket launcher, rail gun |
+| Mouse wheel, Q | The next tool, the one before |
+| R, V | Reload, flashlight |
+| Shift, X, Space | Run, crouch or slide, jump |
+| E | Supplies once the platform is clear (Tab too), or the stairs when you stand at them |
+| P or Esc | Pause, all keys, or walk off the job |
+| B | Music on or off |
+
+To start on a platform straight away, set `GRIDLOCK_STATION=0` before launch. Numbers 1 to 16 are the other stops.
 
 ## IFONE
 
@@ -244,14 +270,14 @@ Press **F3** during play or a replay to check the current resolution, output for
 
 ## Build the release
 
-The [v1.0.1-choom packages](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.0.1-choom) use [`gridlock.cpp` at `ed32ed08`](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/ed32ed08bf888ffa4f021ba6d1f3741d7ccf8b5e/gridlock.cpp). That one file contains the game. The screenshots and trailer live separately and never enter the build.
+The [v1.1.0-choom packages](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/tag/v1.1.0-choom) use [`gridlock.cpp` at `445c7eb9`](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/445c7eb9c693d1b24b13dddabf1a524bda403df7/gridlock.cpp). That one file contains the game. The screenshots and trailer live separately and never enter the build.
 
 For a quick local build of [the current source](gridlock.cpp), skip to [Linux](#run-it-on-linux), [Windows](#run-it-on-windows) or [macOS](#run-it-on-macos).
 
 <details>
 <summary><strong>Generate both release binaries on Debian 13 x86-64</strong></summary>
 
-The published [build script](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/build-release.sh) runs Clang 19 for Linux and the POSIX-threaded MinGW-w64 compiler for Windows. Install the tools once.
+The published [build script](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/build-release.sh) runs Clang 19 for Linux and the POSIX-threaded MinGW-w64 compiler for Windows. Install the tools once.
 
 ```sh
 sudo apt update
@@ -264,13 +290,13 @@ Open Bash in a new, empty directory. This downloads the tagged source and verifi
 ```bash
 (
   set -eu
-  version=v1.0.1-choom
+  version=v1.1.0-choom
   repo=donpimponnousacondom-afk/gridlock-02
   url="https://github.com/$repo/releases/download/$version"
   curl -fL "https://raw.githubusercontent.com/$repo/$version/gridlock.cpp" -o gridlock.cpp
   curl -fLO "$url/build-release.sh"
   curl -fLO "$url/SHA256SUMS"
-  echo '46ecbe716611e1d548fe3af0fea7d59bcf6fc3041eaf4b893b0a40a73e9ca54b  gridlock.cpp' | sha256sum -c -
+  echo '1fe675d4329f42b2f21b1590b97a0a937ea94e5536779212767112da28686c1b  gridlock.cpp' | sha256sum -c -
   grep '  build-release.sh$' SHA256SUMS | sha256sum -c -
   bash build-release.sh linux gridlock.cpp gridlock
   bash build-release.sh windows gridlock.cpp gridlock.exe
@@ -279,7 +305,7 @@ Open Bash in a new, empty directory. This downloads the tagged source and verifi
 
 Linux builds with HDR support and glibc 2.31 as the target. On the first run, APT verifies and downloads Debian 11 development packages into a local build environment, `debian11-sysroot`. The script reuses this directory on later runs. Set `SYSROOT` to choose another location. Run the builds as your regular user.
 
-The outputs are `gridlock` and `gridlock.exe`. The script prints their SHA-256 hashes. Compare them with the executable hashes in each package’s `README.txt`. Compiler versions can affect the result. The public [SHA256SUMS](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.0.1-choom/SHA256SUMS) covers the archives and the script.
+The outputs are `gridlock` and `gridlock.exe`. The script prints their SHA-256 hashes. Compare them with the executable hashes in each package’s `README.txt`. Compiler versions can affect the result. The public [SHA256SUMS](https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/v1.1.0-choom/SHA256SUMS) covers the archives and the script.
 
 </details>
 
@@ -291,7 +317,7 @@ After building both binaries, run this once in the same directory. It takes the 
 ```bash
 (
   set -eu
-  version=v1.0.1-choom
+  version=v1.1.0-choom
   url="https://github.com/donpimponnousacondom-afk/gridlock-02/releases/download/$version"
   linux="GRIDLOCK-02-$version-linux-x86_64"
   win="GRIDLOCK-02-$version-windows-x86_64"
