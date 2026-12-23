@@ -2690,7 +2690,7 @@ static MeshUpload brew(const Mesh &m, Cooked &o) {
   if (o.v.size() < nv) o.v.resize(nv);
   o.ch.clear();
   static std::vector<uint8_t> family;
-  if (family.size() < nv) family.resize(nv);
+  if (family.size() < nv) family.resize(o.v.size());
   bool baseOnly = true;
   float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
   size_t k = 0;
@@ -2810,7 +2810,7 @@ struct GpuMesh {
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, c));
     glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, sizeof(GVtx), (void *)offsetof(GVtx, m));
   }
-  void commit(const Cooked &m, const MeshUpload *stream = nullptr) {  // GL thread only
+  void bindForUpload() {  // GL thread only
     if (!vb) {
       glGenBuffers(1, &vb);
       glGenBuffers(1, &ib);
@@ -2818,6 +2818,28 @@ struct GpuMesh {
     }
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vb);
+  }
+  static Cooked &streamScratch() {
+    static Cooked mesh;
+    return mesh;
+  }
+  void reserveCrowd(Mesh &m) {
+    // Allow a few close-ups among the pedestrians without moving the whole
+    // stream as they come into view. Larger crowds still grow it on demand.
+    constexpr size_t nv = 144 * 1024, ni = 3 * 208 * 1024;
+    m.v.reserve(nv);
+    m.i.reserve(ni);
+    auto &scratch = streamScratch();
+    scratch.v.resize(nv);
+    scratch.i.resize(ni);
+    bindForUpload();
+    streamV = nv * sizeof(GVtx);
+    streamI = ni * sizeof(uint32_t);
+    glBufferData(GL_ARRAY_BUFFER, streamV, nullptr, GL_STREAM_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, streamI, nullptr, GL_STREAM_DRAW);
+  }
+  void commit(const Cooked &m, const MeshUpload *stream = nullptr) {
+    bindForUpload();
     ch = m.ch;
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
@@ -2844,7 +2866,7 @@ struct GpuMesh {
   }
   void upload(const Mesh &m, bool dyn = false) {
     if (!dyn) return commit(cook(m, 0));
-    static Cooked o;
+    auto &o = streamScratch();
     const MeshUpload stream = brew(m, o);
     commit(o, &stream);
   }  // small things that move or repeat; tiles are cooked with a grain
@@ -34379,9 +34401,17 @@ static void expectFace(const Look &L, int q) {  // somebody is coming nearer
   if (!gFacesNow) gShelf.find(L, q, false);
 }
 static float hash1(float x) { return fabsf(fmodf(sinf(x * 12.9898f) * 43758.547f, 1.f)); }
-static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const Mood &md, int seed) {
-  static std::vector<vec3> D;
-  static std::vector<uint8_t> hot;
+// Only the render thread touches a rigid head's GL data, in the same order as the bodies.
+static void placeHead(const Bust &b, const mat4 &X) {
+  if (!b.still.i.empty()) {
+    b.fixed.commit(b.still);
+    b.still = {};
+  }
+  R.inst(&b.fixed, X);
+}
+static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const Mood &md, int seed, mat4 *later) {
+  static thread_local std::vector<vec3> D;
+  static thread_local std::vector<uint8_t> hot;
   const FaceBasis &B = faces();
   const float t = gTime + seed * 1.37f;
   // blinks come every few seconds, sometimes in pairs
@@ -34397,14 +34427,10 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
   if (b.q) jaw = std::max(jaw, b.f.part * (md.brow < -.3f ? .3f : 1.f));
   auto &o = *m.out;
   const uint32_t base = (uint32_t)o.v.size();
-  const bool use = b.cached && gShelf.world == &o;
+  const bool use = b.cached && (later || gShelf.world == &o);
   if (use) {
-    // All GL work stays on the render thread, including reuse of an evicted slot.
-    if (!b.still.i.empty()) {
-      b.fixed.commit(b.still);
-      b.still = {};
-    }
-    R.inst(&b.fixed, X);
+    if (later) *later = X;
+    else placeHead(b, X);
   }
   const size_t count = use ? b.bend.size() : b.v.size();
   o.v.resize(base + count);
@@ -35047,7 +35073,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
             float *p = push + j * w;
             const float *hi = push + std::min(j + 1, laps - 1) * w;
             for (int i = 0; i < seg; i++) {
-              const float a = (p[i ? i - 1 : seg - 1] + p[(i + 1) % seg]) * .5f, b = j ? (last[i] + hi[i]) * .5f : hi[i];
+              const float a = (p[i ? i - 1 : seg - 1] + p[(i + 1 == seg ? 0 : i + 1)]) * .5f, b = j ? (last[i] + hi[i]) * .5f : hi[i];
               r[i] = std::max(need[j * w + i], p[i] * .34f + a * .40f + b * .26f);
             }
             std::copy(p, p + seg, last);
@@ -35057,7 +35083,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         for (int it = 0; it < 2; it++)
           for (int j = 0; j < laps; j++) {
             vec3 r[SEGS];
-            for (int i = 0; i < seg; i++) r[i] = norm(way[j * w + i] * 2 + way[j * w + (i ? i - 1 : seg - 1)] + way[j * w + (i + 1) % seg]);
+            for (int i = 0; i < seg; i++) r[i] = norm(way[j * w + i] * 2 + way[j * w + (i ? i - 1 : seg - 1)] + way[j * w + (i + 1 == seg ? 0 : i + 1)]);
             std::copy(r, r + seg, way + j * w);
           }
         for (int j = 0; j < laps; j++) {
@@ -35070,7 +35096,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     static thread_local float soft[ROWS * SEGS];
     bool creased = false;
     if (bent) std::fill(soft, soft + n * w, 0.f);
-    auto even = [&](auto *q, int j, int i) { return (q[j * w + (i ? i - 1 : seg - 1)] + q[j * w + (i + 1) % seg] + q[std::max(0, j - 1) * w + i] + q[std::min(n - 1, j + 1) * w + i]) * .25f; };
+    auto even = [&](auto *q, int j, int i) { return (q[j * w + (i ? i - 1 : seg - 1)] + q[j * w + (i + 1 == seg ? 0 : i + 1)] + q[std::max(0, j - 1) * w + i] + q[std::min(n - 1, j + 1) * w + i]) * .25f; };
     auto apart = [&](int most) {
       // A spacing correction can only change its two neighbouring gaps.
       // Keep the order of the forward sweep, and skip rows already settled.
@@ -35187,7 +35213,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     if (holes == seg) {
       const uint32_t b0 = (uint32_t)mb->out->v.size();
       vec3 e[SEGS];
-      for (int i = 0; i < seg; i++) e[i] = hole[i] * .5f + (hole[(i + 1) % seg] + hole[(i + seg - 1) % seg]) * .25f;
+      for (int i = 0; i < seg; i++) e[i] = hole[i] * .5f + (hole[(i + 1 == seg ? 0 : i + 1)] + hole[(i + seg - 1) % seg]) * .25f;
       for (int i = 0; i <= seg; i++) {
         const int c = i % seg;
         const vec3 d = norm(cross(holeN[c], e[(c + 1) % seg] - e[(c + seg - 1) % seg]));
@@ -35375,19 +35401,20 @@ static float neckBack(float v) { return .022f * smooth(.42f, .505f, v); }
 static float neckTilt(float v) { return .42f * smooth(.425f, .505f, v - .014f); }
 static constexpr float HEAD_UP = .006f;
 static int lodFor(float dist) { return dist < 12 ? 0 : dist < 34 ? 1 : 2; }  // which level of detail suits a person this far from the camera
-static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood &mood = Mood()) {  // lod 0 near, 1 middle, 2 far
-  vec3 j[J_N];
-  memcpy(j, s.j, sizeof j);
-  {  // the joints are those of the simulation; the head is carried a little higher than they say
-    const vec3 rise = norm(j[J_NECK] - j[J_CHEST]) * HEAD_UP;
-    j[J_HEAD] += rise, j[J_LOOK] += rise;
-  }
-  static Skin sk;
-  sk.mb = &m;
-  const bool close_ = lod < 2 && len(j[J_HEAD] - gLens) * gLensZoom < 3.4f;
-  const int Q = L.hero || close_ ? 2 : lod ? 0 : 1, sg = Q == 2 ? 40 : Q ? 18 : 8, tt = L.topT;
+// Resolve the face and the lazy accessory caches on the render thread. A job keeps
+// only read-only references to them, all valid through the end of this frame.
+struct Outfit {
+  int lod, detail;
+  bool nearHead;
+  const Bust *face;
+  const Mesh *shoes = nullptr, *hand[2] = {}, *hat = nullptr, *glasses = nullptr;
+};
+static Outfit outfitFor(const Skel &s, const Look &L, int lod) {
+  const vec3 head = s.j[J_HEAD] + norm(s.j[J_NECK] - s.j[J_CHEST]) * HEAD_UP;
+  const bool close_ = lod < 2 && len(head - gLens) * gLensZoom < 3.4f;
+  const int Q = L.hero || close_ ? 2 : lod ? 0 : 1;
   const Bust *face = lod < 2 ? &bustOf(L, close_) : nullptr;
-  if (lod == 0 && !close_ && len(j[J_HEAD] - gLens) * gLensZoom < 6.5f) expectFace(L, 1);
+  if (lod == 0 && !close_ && len(head - gLens) * gLensZoom < 6.5f) expectFace(L, 1);
   // Keep the normal face requests above. A sudden camera turn must find the same heads ready.
   if (lod < 2 && gActorView.active) {
     if (gActorView.off(s, false))
@@ -35396,6 +35423,31 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       if (const Bust *mid = gShelf.find(L, 0, gFacesNow)) face = mid;
     }
   }
+  Outfit kit{lod, Q, close_, face};
+  if (lod < 2) {
+    kit.shoes = &shoeMesh(L.shoeT, Q);
+    if (!close_) for (int i = 0; i < 2; i++) kit.hand[i] = &handMesh(i, std::min(Q, 1));
+    if (L.hatT) kit.hat = &hatMesh(L.hatT, Q);
+    if (Q && L.glasses) kit.glasses = &glassesMesh(L.age > .5f || (L.age < -1 && face->f.age > .6f) ? 2 : (int)(faceHash(L) >> 5) % 3, close_);
+  }
+  return kit;
+}
+static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood &mood = Mood(),
+                       const Outfit *prepared = nullptr, mat4 *later = nullptr) {  // lod 0 near, 1 middle, 2 far
+  vec3 j[J_N];
+  memcpy(j, s.j, sizeof j);
+  {  // the joints are those of the simulation; the head is carried a little higher than they say
+    const vec3 rise = norm(j[J_NECK] - j[J_CHEST]) * HEAD_UP;
+    j[J_HEAD] += rise, j[J_LOOK] += rise;
+  }
+  static thread_local auto scratch = std::make_unique<Skin>();
+  Skin &sk = *scratch;
+  sk.mb = &m;
+  const Outfit kit = prepared ? *prepared : outfitFor(s, L, lod);
+  lod = kit.lod;
+  const bool close_ = kit.nearHead;
+  const int Q = kit.detail, sg = Q == 2 ? 40 : Q ? 18 : 8, tt = L.topT;
+  const Bust *face = kit.face;
   const vec3 flesh = face ? face->f.skin : L.skin;
   auto bluish = [](vec3 c) { return c.z > c.x * 1.45f && c.y > c.x * 1.05f; };
   const float lt = L.top.x + L.top.y + L.top.z;
@@ -35663,7 +35715,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
     pal[C_LACE] = S(dot(L.shoe, vec3{.3f, .55f, .15f}) < .22f ? L.sole * .92f : L.shoe * .72f, M_CLOTH, .9f);
     pal[C_WHITE] = S(0xeee9dc, M_CLOTH, .9f);
     sk.fab = fabLeg;
-    stamp(m, shoeMesh(L.shoeT, Q), frame(f, uf, sd, an, L.fem ? .90f : 1), pal);
+    stamp(m, *kit.shoes, frame(f, uf, sd, an, L.fem ? .90f : 1), pal);
   }
   if (L.skirt) {
     n = 0;
@@ -36147,7 +36199,7 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
       sk.tube(w, 6, Q == 2 ? 20 : Q ? 12 : 7, 0, 0);
       sk.fab = fab0;
     }
-    stamp(m, close_ ? gHands[mood.callHand == q ? 2 : grip > .5f] : handMesh(grip > .5f, std::min(Q, 1)), frame(hx, pm * (L.fem ? -.90f : -1.f), (q ? cross(-pm, hx) : cross(hx, -pm)) * (L.fem ? .88f : 1.f), ha, hs), pal);
+    stamp(m, close_ ? gHands[mood.callHand == q ? 2 : grip > .5f] : *kit.hand[grip > .5f], frame(hx, pm * (L.fem ? -.90f : -1.f), (q ? cross(-pm, hx) : cross(hx, -pm)) * (L.fem ? .88f : 1.f), ha, hs), pal);
     sk.fine = 1;
     if (L.hold == 1 && !q) {
       m.X = frame(hx, -pm, cross(hx, -pm), ha);
@@ -36208,16 +36260,16 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   }
   {
     const vec3 cf = norm(projPlane(sf, nu));
-    drawBust(m, *face, X, frame(cf, nu, sr, j[J_NECK] + nu * (.140f + HEAD_UP) + cf * .004f, L.fem ? .95f : 1), mood, (int)(faceHash(L) & 1023));
+    drawBust(m, *face, X, frame(cf, nu, sr, j[J_NECK] + nu * (.140f + HEAD_UP) + cf * .004f, L.fem ? .95f : 1), mood, (int)(faceHash(L) & 1023), later);
   }
   if (L.hatT == 2 && L.capBack)
-    stamp(m, hatMesh(2, Q), X * frame({-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {.004f, .008f, 0}), pal);
+    stamp(m, *kit.hat, X * frame({-1, 0, 0}, {0, 1, 0}, {0, 0, -1}, {.004f, .008f, 0}), pal);
   else if (L.hatT)
-    stamp(m, hatMesh(L.hatT, Q), L.hatT == 6 ? X * frame(norm(vec3{1, .10f, 0}), norm(vec3{-.10f, 1, 0}), {0, 0, 1}, {-.004f, .009f, 0}) : X, pal);
+    stamp(m, *kit.hat, L.hatT == 6 ? X * frame(norm(vec3{1, .10f, 0}), norm(vec3{-.10f, 1, 0}), {0, 0, 1}, {-.004f, .009f, 0}) : X, pal);
   if (Q) {
     m.X = X;
     if (L.glasses) {
-      const Mesh &g_ = glassesMesh(L.age > .5f || (L.age < -1 && face->f.age > .6f) ? 2 : (int)(faceHash(L) >> 5) % 3, close_);
+      const Mesh &g_ = *kit.glasses;
       m.X = mat4();
       const uint32_t b0 = (uint32_t)m.out->v.size();
       for (Vtx x : g_.v) x.p = xform(X, x.p), x.n = xdir(X, x.n), m.out->v.push_back(x);
@@ -57374,6 +57426,89 @@ static void pigeon(MB &b, const BirdS &q, int i, bool fine) {
 }
 
 static void lawHit(int i, vec3 at, vec3 dv, float dmg);  // an officer or gangster is struck: see the police module
+// Only nearby pedestrians need fitted clothes. Build their meshes concurrently,
+// retaining the original draw order, and leave all GL and effects on the main thread.
+struct CrowdMeshes {
+  static constexpr int limit = 30;  // the existing cap for the first two levels of detail
+  struct Part {
+    Mesh mesh;
+    Skel sk;
+    const Look *look;
+    Mood mood;
+    Outfit kit;
+    mat4 fixed;
+    Finish finish;
+    void build() {
+      mesh.clear();
+      if (kit.lod < 2 && kit.nearHead) {
+        mesh.v.reserve(32768);
+        mesh.i.reserve(3 * 49152);
+      }
+      MB out(&mesh);
+      out.st.rough = -1;  // leave the previous finish in effect if no accessory selects one
+      drawPerson(out, sk, *look, kit.lod, mood, &kit, &fixed);
+      finish = out.st;
+    }
+    void append(MB &b) const {
+      if (kit.lod < 2 && kit.face->cached) placeHead(*kit.face, fixed);
+      auto &d = *b.out;
+      const uint32_t base = (uint32_t)d.v.size();
+      d.v.insert(d.v.end(), mesh.v.begin(), mesh.v.end());
+      size_t at = d.i.size();
+      d.i.resize(at + mesh.i.size());
+      for (uint32_t i : mesh.i) d.i[at++] = base + i;
+      if (finish.rough >= 0) b.st = finish;
+    }
+  } part[limit];
+  std::mutex guard;
+  std::condition_variable changed;
+  std::vector<std::thread> crew;
+  int next = 0, end = 0, left = 0;
+  bool stop = false;
+  void work(std::unique_lock<std::mutex> &lock) {
+    while (next < end) {
+      Part &p = part[next++];
+      lock.unlock();
+      p.build();
+      lock.lock();
+      if (--left == 0) changed.notify_all();
+    }
+  }
+  CrowdMeshes() {
+    const unsigned cores = std::thread::hardware_concurrency();
+    int n = cores >= 8 ? 3 : cores >= 6 ? 2 : cores >= 4 ? 1 : 0;
+    crew.reserve(n);
+    for (int i = 0; i < n; i++) try {
+      crew.emplace_back([this] {
+        std::unique_lock<std::mutex> lock(guard);
+        for (;;) {
+          changed.wait(lock, [&] { return stop || next < end; });
+          if (stop) return;
+          work(lock);
+        }
+      });
+    } catch (const std::system_error &) {
+      break;  // the render thread can take all the remaining work
+    }
+  }
+  void build(int n) {
+    std::unique_lock<std::mutex> lock(guard);
+    next = 0;
+    end = left = n;
+    changed.notify_all();
+    work(lock);
+    changed.wait(lock, [&] { return left == 0; });
+  }
+  ~CrowdMeshes() {
+    {
+      std::lock_guard<std::mutex> lock(guard);
+      stop = true;
+    }
+    changed.notify_all();
+    for (auto &t : crew) t.join();
+  }
+};
+
 struct Life {
   enum Mode {
     M_WALK,
@@ -60482,12 +60617,28 @@ struct Life {
       q[n++] = {L * zoom, i};
     }
     std::sort(q, q + n, [](const D &a, const D &c) { return a.d < c.d; });
+    static CrowdMeshes team;
+    int count = 0;
+    if (!team.crew.empty() && gShelf.world == b.out && n > 1 && q[1].d < 25) {
+      while (count < std::min(n, CrowdMeshes::limit) && q[count].d < 25) {
+        const NpcS &o = s.npc[q[count].i];
+        auto &p = team.part[count];
+        p.look = &gWardrobe[o.look];
+        p.sk = personSkel(o, *p.look, s);
+        p.mood = moodOf(o);
+        p.kit = outfitFor(p.sk, *p.look, q[count].d < 8.5f && count < 7 ? 0 : 1);
+        ++count;
+        if (p.kit.face == &gShelf.scratch.b) break;  // the next request can replace this one
+      }
+      team.build(count);
+    }
     for (int k = 0; k < n; k++) {
       const NpcS &o = s.npc[q[k].i];
       const Look &l = gWardrobe[o.look];
-      int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
-      Skel sk = personSkel(o, l, s);
-      drawPerson(b, sk, l, lod, moodOf(o));
+      int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < CrowdMeshes::limit ? 1 : 2;
+      Skel sk = k < count ? team.part[k].sk : personSkel(o, l, s);
+      if (k < count) team.part[k].append(b);
+      else drawPerson(b, sk, l, lod, moodOf(o));
       if (lod > 1 && q[k].d < 40) expectFace(l, 0);
       fx.feet(sk, len(o.p - v.eye));
       if (q[k].d < 60 && (o.hold || o.kit)) carry(b, o, l, sk, s, lod == 0);
@@ -82366,6 +82517,7 @@ struct Game {
   Input in;
   double acc = 0;
   Snap prev, cur, shown;
+  Mesh actors;
   float liveTime = 0;
   int variant = 0;
   Moment clip;
@@ -82382,6 +82534,7 @@ struct Game {
     ui.init();
     show(.55f);
     W.init(show);
+    R.dyn.reserveCrowd(actors);
     chart.init();
     Kit().puddles();
     {
@@ -82779,7 +82932,7 @@ struct Game {
     W.draw(v.eye, norm(v.at - v.eye));
     R.startWalls(v);
     lanternLights(v.eye);
-    static Mesh m;
+    Mesh &m = actors;
     m.clear();
     MB b(&m);
     const Snap &s = shown;
