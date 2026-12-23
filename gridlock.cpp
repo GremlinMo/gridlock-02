@@ -144,6 +144,7 @@
   X(glBlendFuncSeparate, PFNGLBLENDFUNCSEPARATEPROC) \
   X(glBlitFramebuffer, PFNGLBLITFRAMEBUFFERPROC) \
   X(glBufferData, PFNGLBUFFERDATAPROC) \
+  X(glBufferSubData, PFNGLBUFFERSUBDATAPROC) \
   X(glCheckFramebufferStatus, PFNGLCHECKFRAMEBUFFERSTATUSPROC) \
   X(glClear, PFNGLCLEARPROC) \
   X(glClearColor, PFNGLCLEARCOLORPROC) \
@@ -1188,11 +1189,8 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
   Finish st;
   explicit MB(Mesh *m) : out(m) {}
   static uint8_t b8(float f) { return (uint8_t)(sat(f) * 255.f + .5f); }
-  uint32_t vert(vec3 p, vec3 n, vec2 uv) {
+  Vtx surface() const {
     Vtx v;
-    v.p = xform(X, p);
-    v.n = norm(xdir(X, n));
-    v.uv = uv;
     v.c[0] = b8(st.col.x);
     v.c[1] = b8(st.col.y);
     v.c[2] = b8(st.col.z);
@@ -1201,6 +1199,13 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
     v.m[1] = b8(st.rough);
     v.m[2] = b8(st.emis);
     v.m[3] = b8(st.param);
+    return v;
+  }
+  uint32_t vert(vec3 p, vec3 n, vec2 uv) {
+    Vtx v = surface();
+    v.p = xform(X, p);
+    v.n = norm(xdir(X, n));
+    v.uv = uv;
     out->v.push_back(v);
     return (uint32_t)out->v.size() - 1;
   }
@@ -1314,14 +1319,19 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
   void cyl(vec3 a, vec3 b, float r0, float r1, int seg = 12, bool caps = true) {
     vec3 d = norm(b - a), u = fabsf(d.y) < .9f ? norm(cross(d, vec3{0, 1, 0})) : norm(cross(d, vec3{1, 0, 0})), w = cross(d, u);
     float L = len(b - a), sl = L > 1e-5f ? (r0 - r1) / L : 0;
-    uint32_t base = 0;
+    const uint32_t base = (uint32_t)out->v.size();
+    Vtx v = surface();
     for (int i = 0; i <= seg; i++) {
       float t = TAU * i / seg;
       vec2 cs = circle(seg, i);
       vec3 n = u * cs.x + w * cs.y;
-      uint32_t k = vert(a + n * r0, n + d * sl, {t * r0, 0});
-      vert(b + n * r1, n + d * sl, {t * r0, L});
-      if (!i) base = k;
+      v.n = norm(xdir(X, n + d * sl));  // both ends of a spoke have the same normal
+      v.p = xform(X, a + n * r0);
+      v.uv = {t * r0, 0};
+      out->v.push_back(v);
+      v.p = xform(X, b + n * r1);
+      v.uv.y = L;
+      out->v.push_back(v);
     }
     for (int i = 0; i < seg; i++) {
       uint32_t k = base + i * 2;
@@ -1348,13 +1358,19 @@ struct MB {  // mesh builder: writes into a Mesh through a transform
   }
   void ball(vec3 c, vec3 r, int seg = 14, int ring = 9) {
     uint32_t base = (uint32_t)out->v.size();
-    for (int j = 0; j <= ring; j++)
+    Vtx v = surface();
+    for (int j = 0; j <= ring; j++) {
+      const float a = PI * j / ring - PI / 2, ca = cosf(a), sa = sinf(a);
       for (int i = 0; i <= seg; i++) {
-        float a = PI * j / ring - PI / 2, t = TAU * i / seg;
+        float t = TAU * i / seg;
         vec2 cs = circle(seg, i);
-        vec3 n{cosf(a) * cs.x, sinf(a), cosf(a) * cs.y};
-        vert(c + n * r, {n.x / r.x, n.y / r.y, n.z / r.z}, {t * r.x, a * r.y});
+        vec3 n{ca * cs.x, sa, ca * cs.y};
+        v.p = xform(X, c + n * r);
+        v.n = norm(xdir(X, {n.x / r.x, n.y / r.y, n.z / r.z}));
+        v.uv = {t * r.x, a * r.y};
+        out->v.push_back(v);
       }
+    }
     grid(base, ring, seg);
   }
   // A leafy crown to look at from afar: three upright pictures of one crossing each other and one lying flat, shaded like a ball. e: half sizes.
@@ -2754,6 +2770,7 @@ struct InstV {
 struct GpuMesh {
   GLuint vao = 0, vb = 0, ib = 0;
   mutable GLuint vaoI = 0;
+  size_t streamV = 0, streamI = 0;
   GLsizei n = 0;
   std::vector<Chunk> ch;
   std::vector<vec3> wall;
@@ -2778,13 +2795,27 @@ struct GpuMesh {
     }
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vb);
-    GLenum use = stream ? GL_STREAM_DRAW : GL_STATIC_DRAW;
     ch = m.ch;
     wall = m.wall;
     c = (m.lo + m.hi) * .5f;
     h = (m.hi - m.lo) * .5f;
-    glBufferData(GL_ARRAY_BUFFER, (stream ? stream->nv : m.v.size()) * sizeof(GVtx), m.v.data(), use);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (stream ? stream->ni : m.i.size()) * sizeof(uint32_t), stream ? stream->indices : m.i.data(), use);
+    if (stream) {
+      // Keep buffer sizes stable as people come and go. Grow the store on demand and copy only the active prefix.
+      auto send = [](GLenum target, size_t &capacity, size_t bytes, const void *data) {
+        const size_t page = 512 * 1024;
+        if (bytes > capacity || !capacity) {
+          capacity = (bytes + page - 1) / page * page;
+          glBufferData(target, capacity, nullptr, GL_STREAM_DRAW);
+        }
+        if (bytes) glBufferSubData(target, 0, bytes, data);
+      };
+      send(GL_ARRAY_BUFFER, streamV, stream->nv * sizeof(GVtx), m.v.data());
+      send(GL_ELEMENT_ARRAY_BUFFER, streamI, stream->ni * sizeof(uint32_t), stream->indices);
+    } else {
+      streamV = streamI = 0;
+      glBufferData(GL_ARRAY_BUFFER, m.v.size() * sizeof(GVtx), m.v.data(), GL_STATIC_DRAW);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, m.i.size() * sizeof(uint32_t), m.i.data(), GL_STATIC_DRAW);
+    }
     n = 0;
     for (auto &q : ch) n += (GLsizei)q.n[0];
   }
@@ -2802,6 +2833,7 @@ struct GpuMesh {
       glDeleteBuffers(1, &ib);
     }
     vao = vaoI = vb = ib = 0;
+    streamV = streamI = 0;
     n = 0;
     ch.clear();
     wall.clear();
@@ -33259,6 +33291,39 @@ struct Bust {
   std::vector<vec3> grid;                       // HR x HW, left to right
   std::vector<float> neck;
   vec3 eye[2];
+
+  // At street distance the eyes and neck move, but most triangles stay fixed to the skull.
+  // Partition once when a head is made. Never put a triangle that crosses a joint into the rigid part.
+  std::vector<uint32_t> bend, bendI;
+  mutable GpuMesh fixed;
+  mutable Cooked still;
+  bool cached = false;
+  void split() {
+    bend.clear();
+    bendI.clear();
+    still = {};
+    if (q || !cached) return;
+    std::vector<uint32_t> live(v.size(), ~0u), rigid(v.size(), ~0u);
+    Mesh shell;
+    shell.i.reserve(i.size());
+    shell.v.reserve(v.size());
+    for (size_t t = 0; t < i.size(); t += 3) {
+      bool moves = false;
+      for (int j = 0; j < 3; j++) moves |= neck[at[i[t + j]]] > 0;
+      for (int j = 0; j < 3; j++) {
+        const uint32_t k = i[t + j];
+        if (moves) {
+          if (live[k] == ~0u) live[k] = (uint32_t)bend.size(), bend.push_back(k);
+          bendI.push_back(live[k]);
+        } else {
+          if (rigid[k] == ~0u) rigid[k] = (uint32_t)shell.v.size(), shell.v.push_back(v[k]);
+          shell.i.push_back(rigid[k]);
+        }
+      }
+    }
+    cached = !shell.i.empty();
+    if (cached) still = cook(shell, 0, false);
+  }
 };
 static const int HW = 2 * C_BACK + 1;
 static int gid(int r, int c) { return r * HW + c + C_BACK; }  // c: negative on his left
@@ -33979,6 +34044,57 @@ struct Mood {  // what a face is doing just now
 };
 static vec3 gWatch{0, -1e6f, 0}, gLens{0, -1e6f, 0};  // whom people look at when he is near, and where the picture is taken from
 static float gLensZoom = 1;
+// Keep full detail for anything the camera, puddles or a shadow in either view can show.
+struct ActorView {
+  Cull view{mat4(), true}, mirror{mat4(), true};
+  bool active = false, reflect = false;
+  vec3 light;
+  void begin(const View &v) {
+    const auto cam = R.camera(v);
+    view = Cull(cam.VP, true);
+    int rc[4];
+    reflect = !R.lite && R.mirrorRect(cam.VP, v.eye, rc);
+    if (reflect) {
+      mat4 M;
+      M.m[5] = -1;
+      M.m[13] = 2 * R.mirrorPlane(v.eye, cam.fwd);
+      mirror = Cull(cam.VP * M, true);
+    }
+    R.environment();  // use this picture's light even on a replay cut or a jump in time
+    light = norm(vec3{R.sun.x, std::max(R.sun.y, .055f), R.sun.z});
+    if (len(light - R.shSun) <= .0005f) light = R.shSun;
+    if (R.sunCol.y <= .002f) light = {};
+    active = true;
+  }
+  // Clip the box swept away from the sun, leaving room for the shadow filter and receiver bias.
+  static bool misses(const Cull &cu, vec3 c, vec3 h, vec3 sun) {
+    float a = 0, b = 1e9f;
+    for (int i = 0; i < cu.n; i++) {
+      const vec4 &q = cu.p[i];
+      const vec3 n{q.x, q.y, q.z};
+      const float d = dot(c, n) + q.w + fabsf(q.x) * h.x + fabsf(q.y) * h.y + fabsf(q.z) * h.z, s = dot(n, sun);
+      if (s > 0) b = std::min(b, d / s);
+      else if (s < 0) a = std::max(a, d / s);
+      else if (d < 0) return true;
+      if (b < a) return true;
+    }
+    return false;
+  }
+  bool off(const Skel &s, bool head) const {
+    vec3 lo = s.j[J_HEAD], hi = lo;
+    for (int i = head ? J_NECK : 0; i < (head ? J_HEAD : J_N); ++i) {
+      const vec3 p = s.j[i];
+      lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+      hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    // .62 m beyond every joint covers clothes, hair and bags. The far moving map spans 350 m.
+    const float pad = .62f + (light.y > 0 ? .25f + 700.f / R.SM : 0);
+    const vec3 c = (lo + hi) * .5f, h = (hi - lo) * .5f + vec3{pad, pad, pad};
+    auto gone = [&](vec3 d) { return misses(view, c, h, d) && (!reflect || misses(mirror, c, h, d)); };
+    return gone(light) && (!light.y || len(R.cs[2].sun - light) < 1e-6f || gone(R.cs[2].sun));
+  }
+};
+static ActorView gActorView;
 static bool gFacesNow = false;  // wait for every face at once, for single pictures
 struct Shelf {                  // heads that were in use lately, close ones and those for the middle distance
   struct Slot {
@@ -33988,6 +34104,8 @@ struct Shelf {                  // heads that were in use lately, close ones and
     bool ready() { return !job.valid() || job.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
   };
   std::vector<std::unique_ptr<Slot>> s[2];
+  Slot scratch;  // A full shelf must not evict an instance still queued for this frame.
+  const Mesh *world = nullptr;
   int clock = 0;
   static uint32_t keyOf(const Look &L, int q) {
     uint32_t key = faceMix(faceMix(faceMix(faceHash(L), (uint32_t)L.hatT), (uint32_t)(q * 7 + L.cut * 31 + L.mane * 131)), L.eyes);
@@ -34012,9 +34130,12 @@ struct Shelf {                  // heads that were in use lately, close ones and
     if (s[q].size() < (q ? 16u : 128u)) {
       s[q].push_back(std::make_unique<Slot>());
       old = s[q].back().get();
-    } else if (!old || (!now && old->used > clock - 3))
-      return nullptr;
+    } else if (!old || old->used == clock || (!now && old->used > clock - 3)) {
+      if (!now) return nullptr;
+      old = &scratch;
+    }
     Bust &b = old->b;
+    b.cached = !q && old != &scratch;
     b.v.clear();
     b.i.clear();
     b.at.clear();
@@ -34025,6 +34146,7 @@ struct Shelf {                  // heads that were in use lately, close ones and
     auto make = [&b, L, q] {
       b.f = whoIs(L);
       BustMaker(b, L, q).make();
+      b.split();
     };
     if (now) make();
     else old->job = std::async(std::launch::async, make);
@@ -34059,8 +34181,18 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
   if (b.q) jaw = std::max(jaw, b.f.part * (md.brow < -.3f ? .3f : 1.f));
   auto &o = *m.out;
   const uint32_t base = (uint32_t)o.v.size();
-  o.v.resize(base + b.v.size());
-  Vtx *d = &o.v[base];
+  const bool use = b.cached && gShelf.world == &o;
+  if (use) {
+    // All GL work stays on the render thread, including reuse of an evicted slot.
+    if (!b.still.i.empty()) {
+      b.fixed.commit(b.still);
+      b.still = {};
+    }
+    R.inst(&b.fixed, X);
+  }
+  const size_t count = use ? b.bend.size() : b.v.size();
+  o.v.resize(base + count);
+  Vtx *d = o.v.data() + base;
   if (b.q) {
     D.assign(HR * HW, vec3{0, 0, 0});
     const float a = jaw * .17f, ca = cosf(a) - 1, sa = sinf(a);
@@ -34093,18 +34225,20 @@ static void drawBust(MB &m, const Bust &b, const mat4 &X, const mat4 &XN, const 
         D[gid(R_LL, cc)].y += .0006f * shut;
       }
   }
-  for (size_t i = 0; i < b.v.size(); i++) {
-    d[i] = b.v[i];
-    const int k = b.at[i];
-    const vec3 p = b.q ? b.v[i].p + D[k] : b.v[i].p;
+  for (size_t i = 0; i < count; i++) {
+    const size_t j = use ? b.bend[i] : i;
+    d[i] = b.v[j];
+    const int k = b.at[j];
+    const vec3 p = b.q ? b.v[j].p + D[k] : b.v[j].p;
     // hair on the head hangs from the head, skin and beard bend with the neck
     const float w = b.neck[k];
     d[i].p = w > 0 ? lerp(xform(X, p), xform(XN, p), w) : xform(X, p);
-    d[i].n = w > .5f ? xdir(XN, b.v[i].n) : xdir(X, b.v[i].n);
+    d[i].n = w > .5f ? xdir(XN, b.v[j].n) : xdir(X, b.v[j].n);
   }
+  const auto &index = use ? b.bendI : b.i;
   const size_t k0 = o.i.size();
-  o.i.resize(k0 + b.i.size());
-  for (size_t i = 0; i < b.i.size(); i++) o.i[k0 + i] = base + b.i[i];
+  o.i.resize(k0 + index.size());
+  for (size_t i = 0; i < index.size(); i++) o.i[k0 + i] = base + index[i];
   // eyes: the part of each ball that shows between the lids. They wander, and settle on whoever comes near.
   const vec3 ex{X.m[0], X.m[1], X.m[2]}, ey{X.m[4], X.m[5], X.m[6]}, ez{X.m[8], X.m[9], X.m[10]};
   const float sc = std::max(1e-3f, len(ex));
@@ -34365,17 +34499,34 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   float weld = .05f;
   vec3 P[72 * 33], N[72 * 33], la[2], ld[2];
   float run[72];
+  Sec dense[72];
   int sub_ = 1;
   float lr = 0, ll = 0;  // the first lap rows of a tube are kept off the thighs: start, direction, radius and length of each
-  static const vec2 *circle(int seg, bool box) {
-    static vec2 T[2][33][33];
-    vec2 *t = T[box][seg];
-    if (t[0].x == 0)
-      for (int i = 0; i <= seg; i++) {
-        float a = TAU * (i % seg) / seg, c = cosf(a), s = sinf(a), p = box ? .58f : 1;
-        t[i] = {sgn(c) * powf(fabsf(c), p) + 1e-6f, sgn(s) * powf(fabsf(s), p)};
+  // Every section with the same segment count shares the outline and the front and back shaping weights.
+  struct RingShape {
+    vec2 round[33], square[33];
+    float angle[33], front[33], back[33];
+  };
+  static const RingShape &shape(int seg) {
+    struct Shapes {
+      RingShape ring[33];
+      Shapes() {
+        auto g = [](float d, float w) { return expf(-d * d / (w * w)); };
+        for (int n = 1; n <= 32; n++) {
+          RingShape &r = ring[n];
+          for (int i = 0; i <= n; i++) {
+            const float a = TAU * (i % n) / n, c = cosf(a), t = sinf(a);
+            r.round[i] = {sgn(c) * fabsf(c) + 1e-6f, sgn(t) * fabsf(t)};
+            r.square[i] = {sgn(c) * powf(fabsf(c), .58f) + 1e-6f, sgn(t) * powf(fabsf(t), .58f)};
+            r.angle[i] = a;
+            r.front[i] = g(a - PI / 2 - .47f, .34f) + g(a - PI / 2 + .47f, .34f);
+            r.back[i] = g(a - PI * 1.5f - .50f, .42f) + g(a - PI * 1.5f + .50f, .42f);
+          }
+        }
       }
-    return t;
+    };
+    static const Shapes shapes;
+    return shapes.ring[seg];
   }
   static Vtx skinVertex(vec3 p, vec3 nn, vec2 uv, vec3 c, Mat mt) {
     return {p, nn, uv, {MB::b8(c.x), MB::b8(c.y), MB::b8(c.z), 255}, {mt, mt == M_SKIN ? (uint8_t)140 : (uint8_t)235, 0, 0}};
@@ -34390,9 +34541,9 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   }
   void tube(const Sec *s, int n_, int seg, int c0 = 1, int c1 = 1) {  // caps: 0 open, 1 flat, 2 hollow and dark like a sleeve end
     sg = seg;
-    const vec2 *t = circle(seg, false), *t2 = circle(seg, true);
+    const RingShape &ring = shape(seg);
+    const vec2 *t = ring.round, *t2 = ring.square;
     int w = seg + 1;
-    Sec dense[72];
     const int sub = std::min(fine, 71 / std::max(1, n_ - 1));
     sub_ = std::max(1, sub);
     if (sub_ > 1) {
@@ -34409,7 +34560,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
     run[0] = 0;
     for (int j = 1; j < n; j++) run[j] = run[j - 1] + len(s[j].c - s[j - 1].c);
     for (int j = 0; j < n; j++)
-      for (int i = 0; i <= seg; i++) {
+      for (int i = 0; i < seg; i++) {
         float q = t[i].y > 0 ? s[j].sq : 0, x = lerp(t[i].x, t2[i].x, q), y = lerp(t[i].y, t2[i].y, q);
         P[j * w + i] = s[j].c + s[j].a * x + s[j].b * (y * (y > 0 ? s[j].f : s[j].k));
       }
@@ -34418,18 +34569,17 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         const Sec &c = s[j];
         const float y = run[j], sm = c.mat == M_CLOTH ? c.fold * .0085f * smooth(0, .02f, std::min(y, run[n - 1] - y)) * smooth(.012f, .055f, len(c.a)) : 0;
         if (sm <= 0 && c.two == 0 && c.rear == 0 && !caps) continue;
-        for (int i = 0; i <= seg; i++) {
-          const float a = TAU * (i % seg) / seg;
+        for (int i = 0; i < seg; i++) {
+          const float a = ring.angle[i];
           vec3 &p = P[j * w + i];
           const vec3 o = norm(p - c.c);
-          auto g = [](float d, float w2) { return expf(-d * d / (w2 * w2)); };
           float h = 0;
           if (sm > 0) {
             const float f1 = sinf(2 * a + y * 47 + seed), f2 = sinf(3 * a - y * 61 + seed * 1.7f), f3 = sinf(a + y * 97 + seed * 2.3f);
             h += sm * (.62f * f1 * fabsf(f1) + .45f * f2 + .40f * f3);
           }
-          if (c.two != 0) h += c.two * (g(a - PI / 2 - .47f, .34f) + g(a - PI / 2 + .47f, .34f));
-          if (c.rear != 0) h += c.rear * (g(a - PI * 1.5f - .50f, .42f) + g(a - PI * 1.5f + .50f, .42f));
+          if (c.two != 0) h += c.two * ring.front[i];
+          if (c.rear != 0) h += c.rear * ring.back[i];
           for (int q = 0; q < caps; q++) {
             const float d = fabsf(Sculpt::cone(p, cap[q].a, cap[q].b, cap[q].ra, cap[q].rb));
             if (d < weld) h += (weld - d) * (weld - d) / (4 * weld);
@@ -34438,6 +34588,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         }
       }
     for (int k = 0; k < lap * sub_ * w && k < n * w; k++) {
+      if (k % w == seg) continue;
       const Sec &c = s[k / w];
       vec3 o = P[k] - c.c, u = norm(cross(c.b, c.a));
       for (int q = 0; q < 2; q++) {
@@ -34449,15 +34600,16 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
           P[k] = la[q] + ld[q] * t + norm(projPlane(d + norm(o) * .05f - u * (.10f * std::max(0.f, dot(ld[q], c.b) / (len(c.b) + 1e-6f))), ld[q])) * lr;
       }
     }
+    // The last point closes the seam. It shares position and normal with the first, but has its own UV.
+    for (int j = 0; j < n; j++) P[j * w + seg] = P[j * w];
+    const float round_ = fab >= 0 ? PI * (len(s[n / 2].a) + len(s[n / 2].b)) : .9f;
     uint32_t base = (uint32_t)mb->out->v.size();
     for (int j = 0; j < n; j++) {
       const int jp = std::min(j + 1, n - 1), jm = std::max(j - 1, 0);
       const vec3 *row = P + j * w;
       Vtx v = clothVertex({}, {}, {0, fab >= 0 ? run[j] + seed : .35f * j}, s[j].col, s[j].mat, s[j].fold);
-      const float round_ = fab >= 0 ? PI * (len(s[n / 2].a) + len(s[n / 2].b)) : .9f;
-      // The seam at i == seg is a duplicate of the first point.
-      for (int i = 0; i <= seg; i++) {
-        vec3 q = row[i], nn = cross(row[i == seg ? 1 : i + 1] - row[i ? i - 1 : seg - 1], P[jp * w + i] - P[jm * w + i]), rad = q - s[j].c;
+      for (int i = 0; i < seg; i++) {
+        vec3 q = row[i], nn = cross(row[i + 1] - row[i ? i - 1 : seg - 1], P[jp * w + i] - P[jm * w + i]), rad = q - s[j].c;
         if (dot(nn, nn) < 1e-16f) nn = rad;
         if (dot(nn, rad) < 0) nn = -nn;
         v.p = q;
@@ -34465,6 +34617,10 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         v.uv.x = round_ * i / seg;
         mb->out->v.push_back(v);
       }
+      v.p = row[0];
+      v.n = N[j * w + seg] = N[j * w];
+      v.uv.x = round_ * seg / seg;
+      mb->out->v.push_back(v);
     }
     mb->grid(base, n - 1, seg);
     for (int e = 0; e < 2; e++)
@@ -34473,7 +34629,12 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
         vec3 nn = norm(s[j].c - s[e ? n - 2 : 1].c), col = c == 2 ? s[j].col * .34f : s[j].col;
         uint32_t k = put(s[j].c - nn * (c == 2 ? .03f : -.004f), nn, {0, 0}, col, s[j].mat);
         // Match the tube's .9-wide circumference on its end caps, including the cuffs.
-        for (int i = 0; i <= seg; i++) put(P[j * w + i], nn, t[i] * (.9f / TAU), col, s[j].mat);
+        Vtx v = mb->out->v[k];
+        for (int i = 0; i <= seg; i++) {
+          v.p = P[j * w + i];
+          v.uv = t[i] * (.9f / TAU);
+          mb->out->v.push_back(v);
+        }
         for (int i = 0; i < seg; i++) mb->tri(k, k + 1 + i, k + 2 + i);
       }
   }
@@ -34632,6 +34793,14 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   const int Q = L.hero || close_ ? 2 : lod ? 0 : 1, sg = Q == 2 ? 26 : Q ? 16 : 8, tt = L.topT;
   const Bust *face = lod < 2 ? &bustOf(L, close_) : nullptr;
   if (lod == 0 && !close_ && len(j[J_HEAD] - gLens) * gLensZoom < 6.5f) expectFace(L, 1);
+  // Keep the normal face requests above. A sudden camera turn must find the same heads ready.
+  if (lod < 2 && gActorView.active) {
+    if (gActorView.off(s, false))
+      lod = 2;  // still pose a caster for the cached far shadow and the static city reflected in car paint
+    else if (face->q && gActorView.off(s, true)) {
+      if (const Bust *mid = gShelf.find(L, 0, gFacesNow)) face = mid;
+    }
+  }
   const vec3 flesh = face ? face->f.skin : L.skin;
   auto bluish = [](vec3 c) { return c.z > c.x * 1.45f && c.y > c.x * 1.05f; };
   const float lt = L.top.x + L.top.y + L.top.z;
@@ -34996,15 +35165,17 @@ static void drawPerson(MB &m, const Skel &s, const Look &L, int lod, const Mood 
   };
   auto piece = [&](int len_, const std::function<vec3(float, int)> &P, vec3 col) {  // a strip four points wide
     const uint32_t b0 = (uint32_t)m.out->v.size();
-    for (int i = 0; i <= len_; i++)
+    for (int i = 0; i <= len_; i++) {
+      const float s = (float)i / len_, e = .5f / len_;
+      const vec3 row[] = {P(s, 0), P(s, 1), P(s, 2), P(s, 3)};
       for (int k = 0; k < 4; k++) {
-        const float s = (float)i / len_, e = .5f / len_;
-        const vec3 p = P(s, k), dn = P(std::min(1.f, s + e), k) - P(std::max(0.f, s - e), k), dk_ = P(s, std::min(3, k + 1)) - P(s, std::max(0, k - 1));
+        const vec3 p = row[k], dn = P(std::min(1.f, s + e), k) - P(std::max(0.f, s - e), k), dk_ = row[std::min(3, k + 1)] - row[std::max(0, k - 1)];
         vec3 nn = cross(dn, dk_);
         nn = dot(nn, nn) < 1e-16f ? sf : norm(nn);
         if (dot(nn, p - (ch + nu * .02f)) < 0) nn = -nn;
         sk.put(p, nn, {k * .02f, s * .3f}, col * (k == 3 ? .80f : 1), M_CLOTH);
       }
+    }
     for (int i = 0; i < len_; i++)
       for (int k = 0; k < 3; k++) {
         const uint32_t e = b0 + i * 4 + k;
@@ -81741,6 +81912,8 @@ struct Game {
     const Snap &s = shown;
     Kit::westLive(b, v.eye);
     gShelf.clock++;
+    gShelf.world = &m;
+    gActorView.begin(v);
     gLens = v.eye;
     gLensZoom = tanf(v.fov * .5f) / tanf(.5f);
     gWatch = s.flags & SNF_HIDE ? vec3{0, -1e6f, 0} : s.sk.j[J_HEAD];
@@ -81755,6 +81928,8 @@ struct Game {
     traffic.drawSignals(b, v.eye);
     harbor.draw(b, v);
     missions.draw(b, s, v);
+    gShelf.world = nullptr;
+    gActorView.active = false;
     R.dyn.upload(m, true);
     fx.emitQuads(v);
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
