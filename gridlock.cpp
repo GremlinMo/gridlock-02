@@ -2115,7 +2115,8 @@ in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ vec2 e=1./vec2(textu
 )GLSL";
 static const char *FS_POST = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter; uniform sampler2DMS uDepth; uniform vec3 uSunS; uniform float uVhs,uDof,uFocus,uFade,uSat,uNear,uFar,uHeadroom;
-float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
+// Only the resolved scene has the exact viewport size at every adaptive step.
+float lin(vec2 u){ ivec2 sz=textureSize(uTex,0); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){ vec2 u=q; float t=uTime;
@@ -3059,6 +3060,7 @@ struct Renderer {
   GLuint noise = 0, wear = 0, wave = 0, atlas = 0, font = 0, words = 0, emptyVao = 0, ubo = 0, ivb = 0, defTex = 0, leaf = 0, lDat = 0, lIdx = 0, smTex = 0,
          smFb[CASC] = {}, keepTex = 0, keepFb[2] = {}, roofTex = 0, roofFb = 0;
   int W = 0, H = 0;
+  int msW = 0, msH = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
   static const int BL = 5;
   Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL];
@@ -3541,22 +3543,31 @@ struct Renderer {
     if (w == W && h == H) return;
     W = w;
     H = h;
-    if (msFb) {
-      glDeleteFramebuffers(1, &msFb);
-      glDeleteRenderbuffers(1, &msCol);
-      glDeleteTextures(1, &msDep);
+    // One adaptive step down still fits the existing multisample buffers.
+    // Use their upper resolution again when detail returns. A deeper drop or
+    // window resize releases them. No second colour or depth buffer is kept.
+    const bool fits = quality == ADAPTIVE && !software && w <= msW && h <= msH &&
+                      fabsf(msW * .88f - w) < 1.5f && fabsf(msH * .88f - h) < 1.5f;
+    if (!msFb || (!fits && (w != msW || h != msH))) {
+      msW = w;
+      msH = h;
+      if (msFb) {
+        glDeleteFramebuffers(1, &msFb);
+        glDeleteRenderbuffers(1, &msCol);
+        glDeleteTextures(1, &msDep);
+      }
+      glGenFramebuffers(1, &msFb);
+      glBindFramebuffer(GL_FRAMEBUFFER, msFb);
+      glGenRenderbuffers(1, &msCol);
+      glBindRenderbuffer(GL_RENDERBUFFER, msCol);
+      glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
+      glGenTextures(1, &msDep);
+      glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
+      glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
+                             0);  // a texture, so the post passes can read depth without a resolve
     }
-    glGenFramebuffers(1, &msFb);
-    glBindFramebuffer(GL_FRAMEBUFFER, msFb);
-    glGenRenderbuffers(1, &msCol);
-    glBindRenderbuffer(GL_RENDERBUFFER, msCol);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
-    glGenTextures(1, &msDep);
-    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
-                           0);  // a texture, so the post passes can read depth without a resolve
     for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
