@@ -75944,7 +75944,7 @@ struct LinuxHDR {
     drawing = obsolete = false;
     width = height = slot = 0;
   }
-  bool resize(int w, int h) {
+  bool resize(int w, int h, bool *retryOnResize = nullptr) {
     if (w <= 0 || h <= 0 || w > 65535 || h > 65535 || !child) return false;
     if (chain) release();
     XResizeWindow(xDisplay, child, (unsigned)w, (unsigned)h);
@@ -75954,7 +75954,6 @@ struct LinuxHDR {
         !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || !(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) return false;
     extent = caps.currentExtent;
     if (extent.width == UINT32_MAX) extent = {(uint32_t)w, (uint32_t)h};
-    if (!extent.width || !extent.height) return false;
     uint32_t n = 0;
     if (vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &n, nullptr) != VK_SUCCESS || !n) return false;
     std::vector<VkSurfaceFormatKHR> formats(n);
@@ -75974,6 +75973,10 @@ struct LinuxHDR {
       }
     }
     if (!ci.imageFormat) return false;
+    // A window resize can help with an allocation failure. It cannot
+    // give an SDR surface an HDR10 format or add missing device features.
+    if (retryOnResize) *retryOnResize = true;
+    if (!extent.width || !extent.height) return false;
     ci.imageExtent = extent;
     ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -76031,14 +76034,15 @@ struct LinuxHDR {
   bool open(Display *display, X11Window window, int w, int h) {
     if (instance) close();
     const bool ready = display && window && w > 0 && h > 0 && glXGetCurrentContext() && init(display, window);
-    sizeFailed = false;
-    if (ready && resize(w, h)) {
+    bool retry = false;
+    if (ready && resize(w, h, &retry)) {
+      sizeFailed = false;
       XMapWindow(display, child);
       XFlush(display);
       return true;
     }
     close();
-    sizeFailed = ready;  // the device was compatible, but the swapchain or shared frames could not be made
+    sizeFailed = retry;
     return false;
   }
   GLuint begin(int w, int h) {
