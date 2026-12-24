@@ -4,7 +4,7 @@
 
 [![Watch the Windows edition 4K gameplay demo](https://i.ytimg.com/vi/Y29xf_3PRY0/hqdefault.jpg)](https://youtu.be/Y29xf_3PRY0)
 
-[Watch the 4K gameplay preview](https://youtu.be/Y29xf_3PRY0) | [Windows edition source](windows-edition/) | [Full update history](UPDATES.md) | [Downloads](https://github.com/GremlinMo/gridlock-02/releases)
+[Watch the 4K gameplay preview](https://youtu.be/Y29xf_3PRY0) | [Windows edition source](windows-edition/) | [Patch notes](PATCH_NOTES.md) | [Full update history](UPDATES.md) | [Downloads](https://github.com/GremlinMo/gridlock-02/releases)
 
 ## What's included
 
@@ -12,6 +12,8 @@
 - GTA-style Xbox controller mapping, keyboard/mouse, weapon and radio selection wheels, Australian and worldwide internet radio with offline fallback.
 - Four subsequent updates covering expanded city life, skateboard tricks, shops and activities, street conversations, recorded voices and engine audio, weather, lighting, aiming assistance and controller map fixes.
 - Original procedural world, missions, vehicles and game systems.
+
+Patches since then carry version numbers: see [PATCH_NOTES.md](PATCH_NOTES.md).
 
 See [UPDATES.md](UPDATES.md) for the full changelog, limitations, controls, and sound credits.
 

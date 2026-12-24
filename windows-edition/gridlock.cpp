@@ -8,6 +8,7 @@
 //  Windows edition: build-windows.cmd or CMake (see README).
 //  Original procedural city, vehicles, characters, physics, jobs and audio preserved.
 //  Requires Windows 11 x64, OpenGL 4.1 graphics driver, optional Xbox controller.
+//  The version is GAME_VERSION below; every patch raises it and has its entry in PATCH_NOTES.md.
 //  Progress is kept in %LOCALAPPDATA%/GRIDLOCK 02/save.txt.
 //
 //  CONTROLS (always listed at the bottom of the screen; TAB shows all of them)
@@ -33,6 +34,7 @@
 #ifndef _WIN32
 #error "Use the Windows x64 compiler for this edition."
 #endif
+#define GAME_VERSION "1.01"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -46615,7 +46617,7 @@ struct Bike {
   quat q0;
   float blend = 1;  // over a quarter pipe: path point, turn about the ramp's normal, flip. q0, blend: eases out of the last pose
   int rail = -1, gType = 0, lastRail = -1;
-  float gs = 0, gv = 0, gT = 0, bal = 0, balV = 0, gSide = 1, noGrind = 0;
+  float gs = 0, gv = 0, gT = 0, bal = 0, balV = 0, gSide = 1, noGrind = 0, gHeld = 0;  // gHeld: as on the board, the key held since before the landing
   vec3 snap;  // on a rail
   vec3 wn;
   float wallT = 0;
@@ -47784,6 +47786,7 @@ struct BikeSim {  // one tick of one bike
     b.gT = 0;
     b.bal = 0;
     b.balV = 0;
+    b.gHeld = fabsf(c.in.steer) > .12f ? sgn(c.in.steer) : 0;
     b.snap = c.p;
     ease();
     int st = (int)c.in.steer;
@@ -47826,7 +47829,8 @@ struct BikeSim {  // one tick of one bike
     vec3 rr = norm(cross(flat(d), vec3{0, 1, 0}));
     float hard = .8f + b.gT * .30f, drift = sinf(b.gT * 2.7f + c.gen + b.rail) * .5f + sinf(b.gT * 4.3f) * .3f;
     b.balV = damp(b.balV, (b.bal * 1.6f + drift * .5f) * hard, 6, dt);
-    b.bal += (b.balV + (b.gT > .15f ? c.in.steer * 2.3f : 0)) * dt;
+    if (c.in.steer * b.gHeld < .12f) b.gHeld = 0;
+    b.bal += (b.balV + (b.gHeld ? 0 : c.in.steer * 2.3f)) * dt;
     if (me) bikeHold(140, dt);
     b.scrape += dt;
     bool metal = q.surf == SF_METAL;
@@ -54647,7 +54651,8 @@ struct Skater {
   float catchT = 9;
   int rail = -1, lastRail = -1, gType = 0, wantMod = 0, vertQ = -1;
   bool wantHard = false;
-  float gs = 0, gv = 0, gdir = 1, bal = 0, balV = 0, gT = 0, gYaw = 0, noGrind = 0, vertU = 0, aimYaw = 0;
+  float gs = 0, gv = 0, gdir = 1, bal = 0, balV = 0, gT = 0, gYaw = 0, noGrind = 0, vertU = 0, aimYaw = 0,
+        gHeld = 0;  // gHeld: the way he was still steering when the board locked on; that is no leaning until he lets go
   vec3 snapO, press;
   bool manual = false, manDead = false, manNew = true, manW = false, manS = false;
   bool nollie = false, noseCh = false, noseMan = false;  // popped off the nose; the crouch before it; the manual on the front wheels
@@ -55271,7 +55276,8 @@ struct Skater {
   bool edgeOk(int i, float y) const {
     return !(i == lastRail && noGrind > 0) && (popped || align || vert || y < takeoff.y - .12f);
   }  // rolling off a ledge must not catch that ledge
-  // If this jump is clearly aimed at an edge, bend the flight gently so the board comes down on it with some of it left to grind. Returns the time to contact.
+  // If this jump is aimed at an edge or runs along beside one, bend the flight gently so the board comes down on it with some of it left to grind. He
+  // cannot steer in the air, so a rail is reached from over a metre away; the one he has just hopped off only from close by. Returns the time to contact.
   float seekRail() {
     float sp = len(flat(vel));
     if (sp < 1.6f) return 9;
@@ -55279,19 +55285,20 @@ struct Skater {
     float bc = 1.7f, bt = 9;
     for (int i : W.railList(pos, 9)) {
       const Rail &q = W.rails[i];
+      const float wide = i == lastRail ? .8f : q.side ? 1.f : 1.35f;
       for (size_t k = 1; k < q.p.size(); k++) {
         vec3 a = q.p[k - 1], e = q.p[k] - a;
         float L = q.d[k] - q.d[k - 1];
         if (L < .01f) continue;
         vec3 d = e / L, m = pos - a;
-        if (dot(m, m) > (L + 9) * (L + 9) || fabsf(dot(f, d)) < .80f * len(flat(d)) || !edgeOk((int)i, a.y)) continue;
+        if (dot(m, m) > (L + 9) * (L + 9) || fabsf(dot(f, d)) < .66f * len(flat(d)) || !edgeOk((int)i, a.y)) continue;
         float vd = dot(vel, d), lo = std::min(.2f, L * .5f), hi = std::max(L - .35f, L * .5f);
         for (float t = .07f; t < 1; t += .07f) {
           if (vel.y - GRAV * t - vd * d.y > .3f) continue;
           vec3 P = pos + vel * t + vec3{0, -.5f * GRAV * t * t, 0};
           float u = clampf(dot(P - a, d), lo, hi), left = vd > 0 ? q.total - q.d[k - 1] - u : q.d[k - 1] + u;
           vec3 c = a + d * u, er = c - P;
-          if (er.y > .8f || er.y < -1.3f || len(flat(er)) > reach(q, P - c, d, .8f)) continue;
+          if (er.y > .8f || er.y < -1.3f || len(flat(er)) > reach(q, P - c, d, wide)) continue;
           float w = 2 / (t * t), ah = w * len(flat(er)), ay = w * er.y;
           if (ah > 9 || ay > 4.5f || ay < -13) continue;
           float cost = ah / 9 + fabsf(ay) / 13 + t * .3f + (q.closed ? 0 : .7f * (1 - std::min(1.f, left / std::min(3.f, q.total * .75f))));
@@ -55359,6 +55366,7 @@ struct Skater {
     bare = 0;
     bal = r.r(-.06f, .06f);
     balV = 0;
+    gHeld = fabsf(steer) > .12f ? sgn(steer) : 0;
     st = SK_GRIND;
     vert = false;
     grab = 0;
@@ -56025,7 +56033,8 @@ struct Skater {
     cb.base += (gType >= 6 ? 240 : gType >= 3 ? 190 : 150) * stale() * DT;
     cb.timer = COMBO_T;
     balV = damp(balV, wobble(bal, gT, (float)rail), 6, DT);
-    bal += (balV + steer * 2.4f) * DT;
+    if (steer * gHeld < .12f) gHeld = 0;
+    bal += (balV + (gHeld ? 0 : steer) * 2.4f) * DT;
     if (fabsf(bal) > 1) {
       vel += norm(cross(d, vec3{0, 1, 0})) * sgn(bal) * 2.f;
       bail("Lost balance!");
@@ -56379,6 +56388,27 @@ struct Player {
           if (carBall(c, p + vec3{0, h, 0}, .24f, n) > 0) return false;
     return waterY(p.x, p.z) < p.y + .3f && terrainY(p.x, p.z) < p.y + .6f;
   }
+  // The map ends in the city at the last row of houses, a block south of 33rd Street, and in New Jersey at the noise wall.
+  static float southEnd(float x) { return x > NJ_SHORE ? stZ(ST_LO) + 88 : MAP_Z1 + 3.4f; }
+  // The edge stops him on his way out but never pulls him back: a bike may have thrown him down beyond it, and on the way back there may be a house.
+  static void atEdge(vec3 &p, vec3 from) {
+    p.x = clampf(p.x, std::min(MAP_X0 - 5.4f, from.x), std::max(MAP_X1 - 3, from.x));
+    p.z = clampf(p.z, std::min(MAP_Z0 - 3.4f, from.z), std::max(southEnd(from.x), from.z));
+  }
+  // Behind the walls round the map, where only a jump or the helicopter leads.
+  static bool outside(vec3 p) {
+    return p.x < MAP_X0 - 6 || p.z < MAP_Z0 - 4 || (p.x < NJ_SHORE && p.z > MAP_Z1 + 4) || (p.x > SHORE_W && p.x < SHORE_E && p.z > stZ(ST_LO) + 110);
+  }
+  static vec3 backInside(vec3 p) {
+    p.x = std::max(p.x, MAP_X0 - 5.2f);
+    p.z = clampf(p.z, MAP_Z0 - 3.2f, southEnd(p.x) - .4f);
+    return p;
+  }
+  // Inside something solid, as behind the wall of a house: rays that start in there meet it at once, whichever way they go.
+  static bool buried(vec3 p) {
+    const vec3 o = p + vec3{0, 1, 0};
+    return W.ray(o, {0, 1, 0}, .2f) < 1e-4f && W.ray(o, {0, -1, 0}, .2f) < 1e-4f;
+  }
   // Somewhere to stand near p, trying wider and wider rings.
   static vec3 freeNear(vec3 p, float yMax) {
     for (float R = 0; R < 9; R += .7f)
@@ -56711,8 +56741,7 @@ struct Player {
       p.z = p0.z;
       hv = {0, 0, 0};
     }
-    p.x = clampf(p.x, MAP_X0 - 5.4f, MAP_X1 - 3);
-    p.z = clampf(p.z, MAP_Z0 - 3.4f, MAP_Z1 + 3.4f);
+    atEdge(p, p0);
     for (auto &q : life.npc)
       if (q.on) {
         vec3 d = flat(p - q.p);
@@ -56969,6 +56998,7 @@ struct Player {
     vec3 p = hero.p + hv * dt, n;
     W.collide(p, .30f, .35f, 1.5f, n);
     if (dot(hv, n) < 0) hv -= n * dot(hv, n);
+    atEdge(p, hero.p);
     float ny = waterY(p.x, p.z);
     if (ny < -100 || terrainY(p.x, p.z) > wy + .1f) {
       p = hero.p;
@@ -57926,6 +57956,11 @@ struct Player {
       c.v = c.w = {0, 0, 0};
     }
     c.in = two ? bikeCtl(in, c) : k;
+    if (outside(c.p)) {  // a jump over the wall at the end of the map comes down on this side of it
+      const vec3 q = backInside(c.p), d = norm(flat(q - c.p));
+      c.p = q;
+      c.v -= d * std::min(0.f, dot(c.v, d));
+    }
     hero.p = two ? bikePos(c) : c.p;
     hero.v = c.v;
     hero.yaw = two ? bikeHeading(c) : c.yaw();
@@ -57976,6 +58011,7 @@ struct Player {
       if (rag.settled() || (hurry && rag.t > .9f && len(hero.v) < 1.2f)) {
         rag.rise();
         hero.yaw = rag.yaw;
+        if (outside(rag.foot)) rag.foot = backInside(rag.foot);  // thrown over the wall at the end of the map
         if (!roomAt(rag.foot)) rag.foot = freeNear(rag.foot, rag.foot.y + .8f);
       }
       return;
@@ -59386,7 +59422,7 @@ void Police::act(int k, float dt) {
         n.weapon = w;
       } else if (!grab && (deadly || !law)) {
         if (n.gun()) {
-          if (n.sees && n.sayT < -4 && r.chance(.004f)) say(n, law ? (r.chance(.5f) ? "Drop the weapon!" : "Police! Get down!") : "Smoke him!");
+          if (n.sees && n.sayT < -4 && r.chance(.004f)) say(n, law ? (r.chance(.5f) ? "Drop it!" : "Get down! GET DOWN!") : "Somebody stop him!");
           shootout(k, to, d, dt);
         } else
           brawl(k, h, d, dt);
@@ -59417,7 +59453,7 @@ void Police::act(int k, float dt) {
           vec3 e = flat(h - n.p);
           n.yaw = lerpAng(n.yaw, atan2f(e.z, e.x), 1 - expf(-9 * dt));
         }
-        if (d < 16 && n.sees && n.sayT < -5) say(n, car ? "Out of the car! Now!" : r.chance(.5f) ? "Freeze! Police!" : "Stop right there!");
+        if (d < 16 && n.sees && n.sayT < -5) say(n, car ? "Outta the car! OUT!" : r.chance(.5f) ? "Put your hands up. Come on!" : "Get down! GET DOWN!");
         const float lim = car ? 1.1f : 1.25f;
         if (l < lim && fabsf(h.y - n.p.y) < 1.3f && n.stun <= 0) {
           const float h0 = n.hold;
@@ -63047,15 +63083,18 @@ struct ModeCam {
         vy += dodge;
       }
       auto away = [&](float p) { return vec3{-cosf(vy) * cosf(p), sinf(p), -sinf(vy) * cosf(p)}; };
-      vec3 d = away(pitch), rt{-sinf(vy), 0, cosf(vy)}, p0 = piv;
+      // From further down than this a camera would stand under the bumper of a car: there it stays, and only the look goes on up.
+      const float seat_ = vs && !bike ? std::max(pitch, -.10f) : pitch;
+      vec3 d = away(seat_), rt{-sinf(vy), 0, cosf(vy)}, p0 = piv;
       if (fabsf(side) > .02f) {
         vec3 q = rt * sgn(side);
         float l = fabsf(side);
         p0 += q * std::max(0.f, std::min(l, W.ray(piv, q, l + .3f) - .3f));
       }
       float R = room(p0, d, D);
-      if (!vs) {
-        lift = damp(lift, smooth(1.7f, .5f, R) * std::max(0.f, 1.05f - pitch), 6, dt);
+      if (!vs) {  // only what stands behind him counts, not the pavement when he looks up from it; and whoever looks up, or aims, gets to look there
+        const float wall = pitch < .05f ? room(p0, away(.05f), D) : R;
+        lift = damp(lift, player.aimW > .3f && s.mode == PM_FOOT ? 0 : smooth(1.7f, .5f, wall) * .55f * smooth(-.30f, .10f, pitch) * sat(1.25f - pitch), 6, dt);
         if (lift > .02f) {
           d = away(pitch + lift);
           R = room(p0, d, D);
@@ -63078,22 +63117,25 @@ struct ModeCam {
           if (t > .8f) t = std::min(t, ChaseCam::traffic(p0 - vec3{0, .5f, 0}, q, D, .5f, s.veh));
           return std::min(room(p0, q, D), t);
         };
-        float want = 0, r0 = open(pitch);
-        const bool sunk = ChaseCam::traffic(p0, d, D, .1f, s.veh) < .25f;
+        // As on foot the road does not count when he looks up from it: what is behind him is measured from above it, and whoever looks up gets to look there.
+        const float low = std::max(pitch, .05f);
+        float want = 0, r0 = open(low);
+        const bool sunk = ChaseCam::traffic(p0, away(low), D, .1f, s.veh) < .25f;
         tightT = r0 < D * .75f ? tightT + dt : 0;
         if (sunk)
           want = 1.05f;
         else if (r0 < D * .75f && (tightT > .12f || climb > .05f)) {
           float most = r0;
-          for (float a = .08f; a < .9f && pitch + a < 1.25f; a += .08f) {
-            float r = open(pitch + a);
+          for (float a = .08f; a < .9f && low + a < 1.25f; a += .08f) {
+            float r = open(low + a);
             if (r > most + .25f) most = r, want = a;
             if (r > D * .9f) break;
           }
         }
-        climb = damp(climb, want, want > climb ? 6.f : 1.5f, dt);
-        if (climb > .01f) d = away(pitch + climb);
-        const float free_ = room(p0, d, D), seen_ = open(pitch + climb);
+        want *= smooth(-.45f, .05f, pitch);
+        climb = damp(climb, want, want > climb || pitch < 0 ? 6.f : 1.5f, dt);
+        if (climb > .01f) d = away(seat_ + climb);
+        const float free_ = room(p0, d, D), seen_ = open(seat_ + climb);
         if (seen_ < free_ * .55f)
           through = true;
         else if (seen_ > free_ * .8f)
@@ -63109,6 +63151,10 @@ struct ModeCam {
       ChaseCam::aside(eye, flat(d) * -1.f, rt);
       eye.y = std::max(eye.y, std::max(g, w));
       at = p0 + vec3{0, vs ? .12f + tall * .1f : .06f, 0} - d * .5f;
+      if (const float e = (seat_ - pitch) * .7f; e > .001f) {
+        const vec3 f = at - eye;
+        at = eye + f * cosf(e) + cross(rt, f) * sinf(e);
+      }
       v.roll = roll;
     }
     oldEye = eye;
@@ -68235,7 +68281,7 @@ void Missions::script(float dt) {
           phone(C_MINA, "He wrote something down! Now something with metal. The blue rail, right in front of you.");
           snd.play(SX_CHEER, .4f);
         }
-        goal({-23.5f, 1, 1.2f}, "Grind the blue rail: roll alongside, hold and release SPACE", 1.2f);
+        goal({-23.5f, 1, 1.2f}, "Grind the blue rail: roll close beside it, hold and release SPACE", 1.2f);
         if (sk8.st == SK_GRIND || (hero.mode == PM_BIKE && sk8.st == SK_GRIND)) next();
       } else {
         if (fresh) {
@@ -74646,6 +74692,7 @@ struct Front {
         Hud::Fx f = Hud::ol(2, 0x101010, 1);
         ink.text(FN_TAPE, 19, W_ - 44, H - 36, C(0xf4f4ee, .8f * smooth(1, 1.5f, t)), "OCT 12 2002", 1, f);
       }
+      ink.text(FN_BODY, 16, W_ - 44, H - (title ? 64 : 36), C(Ink::PAPER, title ? .8f * smooth(1, 1.5f, t) : .8f), "Version " GAME_VERSION, 1, Hud::ol(2));
       return;
     }
     Ink::Dim in(ink, smooth(0, .12f, pageT));
@@ -75290,7 +75337,22 @@ struct Game {
         (hero.mode == PM_BOARD && !(fine(sk8.pos) && fine(sk8.vel) && fabsf(sk8.yaw) < 1e4f))) {
       player.toFoot(Player::freeNear(well, well.y + 1), 0);
       player.board = true;
-    } else if (++n % 60 == 0 && hero.mode != PM_RAGDOLL)
+      return;
+    }
+    // Inside a house, or behind the end of the map: out again, near by if there is room, else where he last stood well.
+    static int shut_ = 0;
+    const bool up = player.ladder || player.act == Player::A_CLIMB || player.act == Player::A_VAULT || player.act == Player::A_FENCE,
+               feet = (hero.mode == PM_FOOT && !up) || hero.mode == PM_BOARD, bad = feet && (Player::buried(hero.p) || Player::outside(hero.p));
+    shut_ = bad ? shut_ + 1 : 0;
+    if (shut_ > 40) {
+      vec3 q = Player::backInside(hero.p);
+      q = Player::freeNear(q, q.y + 1);
+      if (Player::buried(q) || !Player::roomAt(q)) q = Player::freeNear(well, well.y + 1);
+      const float y = hero.yaw;
+      player.toFoot(q, y);
+      player.board = true;
+      shut_ = 0;
+    } else if (++n % 60 == 0 && !up && hero.mode <= PM_BIKE && !Player::buried(hero.p) && !Player::outside(hero.p) && !(hero.mode == PM_FOOT && !player.ground))
       well = hero.p;
   }
   // Cars that were the traffic's, a job's, a lot's or a police unit's and are nobody's now. The traffic takes them away once they are out of sight; else every

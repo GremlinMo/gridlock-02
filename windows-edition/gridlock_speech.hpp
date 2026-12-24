@@ -1,5 +1,5 @@
 // Spoken English. Nearly every line is recorded (data/voices.gpk, made by tools/make_voices.py): six voices for the street, one for the player, one for everybody
-// in the story. What is not, Windows' own speech voices read into memory; nothing leaves the computer. Every person gets a size, a pitch and a pace of his own.
+// in the story. Without that file Windows' own speech voices read into memory; nothing leaves the computer. Every person gets a size, a pitch and a pace of his own.
 // Who says what, and from where it is heard, is decided in gridlock_talk.hpp. If Windows has no English voice, everybody falls back to speech bubbles.
 #pragma once
 #include <objbase.h>
@@ -366,8 +366,9 @@ class Engine {
         clips = (int)tapes.count();
         if (got) state = 1;
       }
+      // Windows reads only where there are no recordings at all: now and then its engine fails, and takes the whole game with it.
       Speaker s;
-      const bool ok = s.open();
+      const bool ok = clips == 0 && s.open();
       men = s.count(false);
       women = s.count(true);
       if (ok) s.say("Hello", Persona());  // the first word takes longest
@@ -394,7 +395,7 @@ class Engine {
         l.unlock();
         std::vector<float> w;
         if (h) w = tapes.say(*h, j.who);  // only this thread changes the pack
-        if (w.empty() && ok) w = s.say(j.text, j.who);
+        if (w.empty() && ok && clips == 0) w = s.say(j.text, j.who);
         l.lock();
         out.push_back({j.id, std::move(w)});
       }

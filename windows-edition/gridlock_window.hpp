@@ -120,7 +120,7 @@ struct Window {
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     int w=std::min(1440L,(work.right-work.left)*9/10),h=std::min((long)(w*.5625),(work.bottom-work.top)*85/100);w=h*16/9;
     RECT sz{0,0,w,h};AdjustWindowRect(&sz,WS_OVERLAPPEDWINDOW,FALSE);
-    win=CreateWindowExW(0,wc.lpszClassName,L"GRIDLOCK '02 - Windows Edition",WS_OVERLAPPEDWINDOW,
+    win=CreateWindowExW(0,wc.lpszClassName,L"GRIDLOCK '02 - Version " GAME_VERSION,WS_OVERLAPPEDWINDOW,
         work.left+(work.right-work.left-(sz.right-sz.left))/2,work.top+(work.bottom-work.top-(sz.bottom-sz.top))/2,sz.right-sz.left,sz.bottom-sz.top,nullptr,nullptr,inst,this);
     if(!win)throw std::runtime_error("Could not create game window");
     dc=GetDC(win);PIXELFORMATDESCRIPTOR pfd{};pfd.nSize=sizeof(pfd);pfd.nVersion=1;pfd.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;pfd.iPixelType=PFD_TYPE_RGBA;pfd.cColorBits=32;pfd.cDepthBits=24;pfd.cStencilBits=8;pfd.iLayerType=PFD_MAIN_PLANE;
@@ -132,6 +132,7 @@ struct Window {
     ctx=create(dc,nullptr,attrs);wglMakeCurrent(nullptr,nullptr);wglDeleteContext(base);
     if(!ctx||!wglMakeCurrent(dc,ctx)||!gridLoadGL())throw std::runtime_error("OpenGL 4.1 core initialization failed. Update your graphics driver.");
     auto sync=(PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");if(validWgl((PROC)sync))sync(1);
+    fprintf(stderr,"GRIDLOCK '02 version %s\n",GAME_VERSION);
     fprintf(stderr,"OpenGL: %s | %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));
     RAWINPUTDEVICE mouse{1,2,0,win};RegisterRawInputDevices(&mouse,1,sizeof(mouse));
     if(!hidden){ShowWindow(win,SW_SHOW);UpdateWindow(win);}focus=GetFocus()==win;place();

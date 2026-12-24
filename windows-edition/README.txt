@@ -4,7 +4,8 @@ Native 64-bit C++ game: a procedural Midtown Manhattan, bridge and NJ, with
 cars, motorcycles, BMX, skateboarding, missions, police, shops, weather, a
 phone, ball courts, fishing and a synthesized soundtrack. No browser engine.
 
-What is new in this version, and what is not tested: see UPDATES.md.
+Version 1.01. What each patch changed: see PATCH_NOTES.md.
+What the big updates added, and what is not tested: see UPDATES.md.
 
 START
 1. Keep the files in a folder you can write to, with the "data" folder beside
@@ -74,6 +75,8 @@ SKATEBOARD
 Push / brake               W / S                  RT / LT
 Steer, spin                A D                    Left stick
 Ollie                      Space (let go)         A or X
+Grind a rail or ledge      ollie at it, or from close beside it, then tap
+                           A D to keep your balance (left stick)
 Manual                     Shift                  RB
 Kickflip, heelflip         J, K                   LB + X, LB + B
 Shove-it, 360 flip         L, U                   LB + Y, LB + A
