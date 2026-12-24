@@ -1,5 +1,4 @@
-// What a camera and the air add to the light: halos round lamps, the flare of the sun, the blur of fast movement, light thrown from one surface to the next, and
-// real surroundings in the reflections of paint and glass. Shaders only; struct Renderer in gridlock.cpp runs them. Included after makeProg().
+// What a camera and the air add to the light: halos round lamps, the flare of the sun and light thrown from one surface to the next. Shaders only; struct Renderer in gridlock.cpp runs them. Included after makeProg().
 #pragma once
 // Halos: one square per lamp that always faces the camera. Nine looks at the depth picture tell how much of the lamp can be seen, so that it fades and does
 // not pop. uK: 1 / tan(half the field of view), width over height, swelling in rain and fog, 1 with lens streaks.
@@ -27,19 +26,6 @@ static const char *FS_FLARE = R"GLSL(
 in vec2 vQ; flat in vec4 vC; flat in float vK; out vec4 o;
 void main(){ float r=length(vQ); vec3 c=vC.rgb; if(vK<.5) c*=exp(-r*r*5.)*smoothstep(1.,.5,r)*.8; else if(vK<1.5) c*=exp(-vQ.y*vQ.y*9.)*pow(max(1.-abs(vQ.x),0.),2.5); else { float d=smoothstep(1.,.90,r); c*=vec3(d,smoothstep(.975,.875,r),smoothstep(.95,.85,r))*(.35+.65*smoothstep(.35,.95,r)); } o=vec4(c*min(uSunCol,vec3(1.6))*.55,0.); }
 )GLSL";
-// How far each point of the picture has moved since the last one, half size: from its place in the world and the camera of the last picture. uMov: things that
-// move by themselves: middle and radius, then the way they have come.
-static const char *FS_VEL = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uPrev; uniform vec3 uRight,uUp,uFwd; uniform vec4 uMov[24]; uniform int uN; uniform float uShut;
-void main(){ float z=texelFetch(uZ,ivec2(gl_FragCoord.xy),0).r; vec3 w=uCam+(uFwd+uRight*(q.x*2.-1.)+uUp*(q.y*2.-1.))*min(z,3000.),m=vec3(0.); for(int i=0;i<uN;i++){ vec3 d=w-uMov[i*2].xyz; if(dot(d,d)<uMov[i*2].w*uMov[i*2].w){ m=uMov[i*2+1].xyz; break; } }
-  vec4 h=uPrev*vec4(w-m,1.); vec2 v=h.w>.05?(q-(h.xy/h.w*.5+.5))*uShut:vec2(0.); float l=length(v*vec2(uRes.x/uRes.y,1.)); o=vec4(v*min(1.,.045/max(l,1e-5)),z,1.); }
-)GLSL";
-static const char *FS_MOTION = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uVel;
-void main(){ vec4 a=texture(uVel,q); vec2 v=a.xy; float l=length(v*uRes); vec4 c0=texelFetch(uTex,ivec2(gl_FragCoord.xy),0); if(l<1.2){ o=c0; return; }
-  float jt=h21(gl_FragCoord.xy+fract(uTime)*61.),w=1.; vec3 s=min(c0.rgb,vec3(14./uExp)); for(int i=0;i<10;i++){ float t=(float(i)+jt)/10.-.5; vec2 u=q+v*t; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) continue; vec4 b=texture(uVel,u); float k=b.z<a.z-.35?smoothstep(.15,.8,length(b.xy*uRes)/l):1.; s+=min(textureLod(uTex,u,0.).rgb,vec3(14./uExp))*k; w+=k; }
-  o=vec4(s/w,c0.a); }
-)GLSL";
 // Light that one surface throws on the next, quarter size: what each point sees of the lit picture around it. The colour of a sign on the pavement below it, a
 // red car on the wall beside it.
 static const char *FS_GI = R"GLSL(
@@ -47,7 +33,7 @@ in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform mat4 uP;
 vec3 pos(vec2 u){ vec2 r=vec2(textureSize(uZ,0)); u=floor(u*r); float z=textureLod(uZ,(u+.5)/r,0.).r; u=(u+.25)/r; return vec3((u*2.-1.)*z/vec2(uP[0][0],uP[1][1]),-z); }
 void main(){ vec3 p=pos(q); if(-p.z>110.){ o=vec4(0.,0.,0.,-p.z); return; } vec2 e=1./vec2(textureSize(uZ,0)); vec3 a=pos(q+vec2(e.x,0))-p,b=p-pos(q-vec2(e.x,0)),c=pos(q+vec2(0,e.y))-p,d=p-pos(q-vec2(0,e.y)); vec3 dx=abs(a.z)<abs(b.z)?a:b,dy=abs(c.z)<abs(d.z)?c:d,n=normalize(cross(dx,dy)),s=vec3(0.);
   vec2 g=mod(gl_FragCoord.xy,4.); float ph=(g.x+g.y*4.)*.3927+mod(g.x*7.+g.y*3.,5.),jt=mod(g.x*5.+g.y*11.,16.)/16.,sr=min(7.*uP[1][1]*.5/max(-p.z,.5),.42),top=5./uExp;
-  for(int i=0;i<16;i++){ float t=(float(i)+jt)/16.,an=ph+float(i)*2.39996; vec2 u=q+vec2(cos(an)*uRes.y/uRes.x,sin(an))*sr*t; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) continue; vec3 v=pos(u)-p; float l=length(v); if(l<.05) continue; s+=min(textureLod(uTex,u,3.).rgb,vec3(top))*max(dot(n,v)/l-.04,0.)*(t+.08)/(1.+l*l*.045)*smoothstep(9.,5.,l); }
+  for(int i=0;i<16;i++){ float t=(float(i)+jt)/16.,an=ph+float(i)*2.39996; vec2 u=q+vec2(cos(an)*uRes.y/uRes.x,sin(an))*sr*t; if(min(u.x,u.y)<0.||max(u.x,u.y)>1.) continue; vec3 v=pos(u)-p; float l=length(v); if(l<.05) continue; s+=min(textureLod(uTex,u,2.).rgb,vec3(top))*max(dot(n,v)/l-.04,0.)*(t+.08)/(1.+l*l*.045)*smoothstep(9.,5.,l); }
   o=vec4(s/16.*3.,-p.z); }
 )GLSL";
 static const char *FS_GIB = R"GLSL(

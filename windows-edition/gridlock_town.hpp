@@ -80,8 +80,8 @@ struct Town {
     was.dead = hero.dead;
     if (hero.busted && !was.busted) post({"got him. he looked almost relieved", "hands up in the middle of the avenue. what a day"}, 6, true);
     was.busted = hero.busted;
-    if (sk8.best > was.best && sk8.best >= 800 && was.told) post({"kid on a skateboard just did something i cannot describe", "that line was longer than my commute", "ten out of ten. the pigeons left", "saw it, rewound it in my head, saw it again"}, (int)std::min(900L, 10 + sk8.best / 25), sk8.best > 5000);
-    was.best = std::max(was.best, sk8.best);
+    if (sk8.best > was.best && sk8.best >= 800 && was.told) post({"kid on a skateboard just did something i cannot describe", "that line was longer than my commute", "ten out of ten. the pigeons left", "saw it, rewound it in my head, saw it again"}, (int)std::min<long long>(900, 10 + sk8.best / 25), sk8.best > 5000);
+    was.best = std::max<long long>(was.best, sk8.best);
     was.told = true;
     if (hero.mode == PM_BIKE && hero.veh >= 0 && gBikes[hero.veh].man && len(hero.v) > 5) {
       const float w0 = was.wheel;

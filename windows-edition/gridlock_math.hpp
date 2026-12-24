@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-namespace quick {
+namespace fastm {
 inline double sinSeries(double r, double z) {
   return r + r * z * (-1. / 6 + z * (1. / 120 + z * (-1. / 5040 + z * (1. / 362880 - z * (1. / 39916800)))));
 }
@@ -76,10 +76,10 @@ inline float mod(float a, float b) {
   if (!(q > -6e7 && q < 6e7)) return ::fmodf(a, b);
   return __builtin_copysignf((float)(a - (double)(int32_t)q * b), a);
 }
-}  // namespace quick
-#define sinf quick::sin
-#define cosf quick::cos
-#define expf quick::exp
-#define powf quick::pow
-#define atan2f quick::atan2
-#define fmodf quick::mod
+}  // namespace fastm
+#define sinf fastm::sin
+#define cosf fastm::cos
+#define expf fastm::exp
+#define powf fastm::pow
+#define atan2f fastm::atan2
+#define fmodf fastm::mod

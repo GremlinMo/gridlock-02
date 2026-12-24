@@ -4,7 +4,7 @@ Native 64-bit C++ game: a procedural Midtown Manhattan, bridge and NJ, with
 cars, motorcycles, BMX, skateboarding, missions, police, shops, weather, a
 phone, ball courts, fishing and a synthesized soundtrack. No browser engine.
 
-Version 1.02. What each patch changed: see PATCH_NOTES.md.
+Version 1.03. What each patch changed: see PATCH_NOTES.md.
 What the big updates added, and what is not tested: see UPDATES.md.
 
 START
@@ -21,6 +21,15 @@ System: Windows 11 x64, OpenGL 4.1 core capable graphics with current drivers.
 Internet is optional; needed only for live radio and the Game Files download.
 If the game fails to start, run "Launch with log.cmd" and look at
 Gridlock-log.txt.
+
+MADE BY
+Original game: Bijan Bowen (OminousIndustries)
+  https://github.com/OminousIndustries/gridlock-02
+Subway job HEADHUNT, IFONE, Hondas, Lott Demolition, new picture: choom
+  https://github.com/donpimponnousacondom-afk/gridlock-02
+Windows edition: GremlinMo, with AI-assisted development
+  https://github.com/GremlinMo/gridlock-02
+Who made what, and on what terms: NOTICE.md and LICENSE.txt.
 
 In the game, TAB (or View + X) lists every key and button for what you are
 doing right now. PAUSE > CONTROLS shows them all.
@@ -105,6 +114,16 @@ Spin on the spot           J L                    LB RB
 Fire                       Left click             A
 Machine gun or rockets     Q                      X
 Get in / out (land first)  F                      Y
+
+SUBWAY JOB: HEADHUNT (after dark, E at the subway stairs)
+Fire / aim                 Left / right click     RT / LT
+Weapons                    1 to 6, T, wheel       RB next, LB last one
+Reload / flashlight        R / V                  B / R3
+Supplies, stairs, train    E                      Y
+Shop: choose, buy, refill  Mouse, Space           D-pad, A, X (B closes)
+
+IFONE (F4): arrow keys and Enter, or the mouse; F4 puts it away.
+PHOTO OF YOUR CAR: Shift + C at the wheel.
 
 PHONE (Y, or View + D-pad Up)
 Choose / take / back       W S / E / F            Stick, A, B

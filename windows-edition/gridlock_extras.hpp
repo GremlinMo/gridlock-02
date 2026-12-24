@@ -110,6 +110,7 @@ static void gStreetGet(const float *a, const float *ramp) {
   ramps.clear();
   const bool have = a[0] > 0;
   town.fans = have ? (int)a[1] : 12;
+  town.was.told = false;  // what the save brings along is no news: nobody posts his old record again
   town.hoopBest = (int)a[3];
   town.fishBest = (int)a[4];
   town.fishN = (int)a[5];

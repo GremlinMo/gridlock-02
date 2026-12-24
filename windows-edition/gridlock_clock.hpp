@@ -34,6 +34,9 @@ struct PassClock {
     last = sec();
   }
   void mark(const char *n) {
+    static const bool strict = getenv("GRIDLOCK_GLERR") != nullptr;  // tells after which part OpenGL complains
+    if (strict)
+      if (GLenum e = glGetError()) fprintf(stderr, "GL error 0x%x in \"%s\"\n", e, n);
     if (!on || open.empty()) return;
     const double t = sec();
     size_t i = 0;
@@ -57,7 +60,18 @@ struct PassClock {
   }
 };
 static PassClock passClock;
-#define PASS(n) passClock.mark(n)
+#include <psapi.h>
+// GRIDLOCK_MEM=1: where the memory goes, whenever it has grown by 6 MB since the last mark.
+static void memNote(const char *n) {
+  static const bool on = getenv("GRIDLOCK_MEM") != nullptr;
+  if (!on) return;
+  static long long was = 0;
+  PROCESS_MEMORY_COUNTERS_EX m{};
+  K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m);
+  const long long k = (long long)m.PrivateUsage >> 20;
+  if (k - was >= 6 || was - k >= 6) fprintf(stderr, "mem %5lld MB %+5lld  in use %5lld  %s\n", k, k - was, (long long)m.WorkingSetSize >> 20, n), was = k;
+}
+#define PASS(n) (memNote(n), passClock.mark(n))
 #else
 #define PASS(n) ((void)0)
 #endif

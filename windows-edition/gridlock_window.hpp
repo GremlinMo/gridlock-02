@@ -16,7 +16,7 @@ struct Window {
   Held held; Pacer pace; HdrScreen hdr;
   PFNWGLSWAPINTERVALEXTPROC swapEvery=nullptr; int syncIs=1; double counted=0; int frames=0;
   bool quit=false,ready=false,grabbed=false,menus=true,full=false,focus=false,cleaned=false;
-  int pw=1280,ph=720;float scale=1; double touched=0;
+  int pw=1280,ph=720; double touched=0;
   WINDOWPLACEMENT previous{sizeof(WINDOWPLACEMENT)};
   static Window* instance;
   static LRESULT CALLBACK dispatch(HWND h,UINT msg,WPARAM w,LPARAM l){
@@ -35,8 +35,12 @@ struct Window {
       case VK_ESCAPE:return 53;case VK_TAB:return 48;case 'F':return 3;case 'G':return 5;case 'H':return 4;
       case 'E':return 14;case 'Q':return 12;case 'X':return 7;case 'V':return 9;case 'T':return 17;
       case '1':return 18;case '2':return 19;case '3':return 20;case '4':return 21;case '5':return 23;
-      case 'Y':return 16;case '6':return 22;case VK_CAPITAL:return 57;case VK_RETURN:return 36;case VK_SHIFT:case VK_LSHIFT:case VK_RSHIFT:return SRC_SHIFT;
-      case VK_CONTROL:case VK_LCONTROL:case VK_RCONTROL:return SRC_CTRL;
+      case 'Y':return 16;case '6':return 22;case VK_CAPITAL:return 57;case VK_RETURN:return l&(1LL<<24)?76:36;case VK_SHIFT:return ((l>>16)&0xff)==0x36?SRC_RSHIFT:SRC_SHIFT;
+      case VK_CONTROL:return l&(1LL<<24)?SRC_RCTRL:SRC_CTRL;
+      case VK_F4:return 120;  // the phone with a screen
+      // Only for typing on it:
+      case '7':return 26;case '8':return 28;case '9':return 25;case '0':return 29;case VK_OEM_MINUS:return 27;case VK_OEM_PLUS:return 24;case VK_BACK:return 51;
+      case VK_OEM_COMMA:return 43;case VK_OEM_PERIOD:return 47;case VK_OEM_2:return 44;case VK_OEM_1:return 41;case VK_OEM_7:return 39;case VK_OEM_4:return 33;case VK_OEM_6:return 30;case VK_OEM_5:return 42;case VK_OEM_3:return 50;
       default:return -1;
     }
   }
@@ -79,6 +83,9 @@ struct Window {
         if(w==VK_F11&&msg==WM_KEYDOWN&&!(l&(1LL<<30))){toggleFull();return 0;}
         int k=translate(w,l);if(k>=0)held.set(k,msg==WM_KEYDOWN,game.in);return 0;
       }
+      case WM_CHAR:  // what the keys write, for the phone with a screen: Windows has seen to Shift, accents and the layout
+        if(ready&&IFone::takingKeys())IFone::text((int)w,phoneKey(translate(MapVirtualKeyW((UINT)((l>>16)&0xff),MAPVK_VSC_TO_VK),l)),(l&(1LL<<30))!=0);
+        return 0;
       case WM_INPUT:{
         if(!ready||!grabbed||!focus)return 0;
         RAWINPUT input{};UINT sz=sizeof(input);
@@ -106,13 +113,11 @@ struct Window {
   void pump(){MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT)quit=true;TranslateMessage(&m);DispatchMessageW(&m);}}
   void place(){
     RECT r{};GetClientRect(win,&r);pw=std::max(1L,r.right);ph=std::max(1L,r.bottom);
-    R.fixed_=gfx.part()>0;scale=R.fixed_?gfx.part():std::min(1.f,1700.f/pw);
-    if(R.fixed_){R.scale=1;const double most=70e6/gfx.samples();if((double)pw*ph*scale*scale>most)scale=(float)sqrt(most/((double)pw*ph));}  // what fits into the memory of a graphics card
     DEVMODEW mode{};mode.dmSize=sizeof(mode);
     MONITORINFOEXW mon{};mon.cbSize=sizeof(mon);double hz=60;
     if(GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mon)&&EnumDisplaySettingsW(mon.szDevice,ENUM_CURRENT_SETTINGS,&mode))hz=mode.dmDisplayFrequency;
-    pace.screen(hz);R.budget=(float)std::min(13.5,1000/pace.hz*(pace.hz>90?1.62:.82));
-    if(gfx.limit()>0)R.budget=std::max(R.budget,800.f/gfx.limit());  // with time to spare the graphics card slows down by itself; that is no reason for a coarser picture
+    pace.screen(hz);R.budget=(float)std::min(13.5,1000/pace.hz*(pace.hz>90?1.62:.82));R.beat=(float)(1000/pace.hz*(pace.hz>90?2:1));
+    if(gfx.limit()>0)R.budget=std::max(R.budget,800.f/gfx.limit()),R.beat=std::max(R.beat,1000.f/gfx.limit());  // with time to spare the graphics card slows down by itself; that is no reason for a coarser picture
   }
   void open(){
     SetProcessDPIAware();
@@ -132,7 +137,11 @@ struct Window {
     HGLRC base=wglCreateContext(dc);if(!base||!wglMakeCurrent(dc,base))throw std::runtime_error("Could not create OpenGL context");
     auto create=(PFNWGLCREATECONTEXTATTRIBSARBPROC)wglGetProcAddress("wglCreateContextAttribsARB");
     if(!validWgl((PROC)create)){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(base);throw std::runtime_error("OpenGL 4.1 is required. Install the current graphics driver.");}
-    int attrs[]={WGL_CONTEXT_MAJOR_VERSION_ARB,4,WGL_CONTEXT_MINOR_VERSION_ARB,1,WGL_CONTEXT_PROFILE_MASK_ARB,WGL_CONTEXT_CORE_PROFILE_BIT_ARB,0};
+    int attrs[]={WGL_CONTEXT_MAJOR_VERSION_ARB,4,WGL_CONTEXT_MINOR_VERSION_ARB,1,WGL_CONTEXT_PROFILE_MASK_ARB,WGL_CONTEXT_CORE_PROFILE_BIT_ARB,0,0,0};
+#ifdef GRIDLOCK_DEV
+    if(getenv("GRIDLOCK_GLERR"))attrs[6]=0x2094,attrs[7]=1;  // a talkative context for tests: WGL_CONTEXT_FLAGS, debug
+#endif
+
     ctx=create(dc,nullptr,attrs);wglMakeCurrent(nullptr,nullptr);wglDeleteContext(base);
     if(!ctx||!wglMakeCurrent(dc,ctx)||!gridLoadGL())throw std::runtime_error("OpenGL 4.1 core initialization failed. Update your graphics driver.");
     swapEvery=(PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");if(validWgl((PROC)swapEvery))swapEvery(1);else swapEvery=nullptr;
@@ -149,7 +158,7 @@ struct Window {
   }
   void show(){
     double t=now(),due=t+pace.wait(t);if(due>t){glFlush();until(due);t=now();}
-    if(!gfx.deep)SwapBuffers(dc);else if(!hdr.show(gfx.white,pace.sync)){gfx.deep=false;R.hdrK=0;}
+    if(!gfx.deep)SwapBuffers(dc);else if(!hdr.show(gfx.white,pace.sync)){gfx.deep=false;R.headroom=1;}
     pace.shown(t,now());
     frames++;if(const double s=now()-counted;s>.4){gfx.fps=(float)(frames/s);frames=0;counted=now();}
   }
@@ -168,7 +177,7 @@ struct Window {
     if(want&&ready_)gfx.deep=hdr.open(win,pw,ph);
     else{if(hdr.pane)hdr.close();gfx.deep=false;}
     gfx.peak=gfx.nits(Gfx::PEAK,s.peak>=200?s.peak:400);gfx.white=gfx.nits(Gfx::WHITE,clampf(s.white,80,480));
-    R.hdrK=gfx.deep?std::max(1.1f,gfx.peak/gfx.white):0;
+    R.headroom=gfx.deep?std::max(1.1f,gfx.peak/gfx.white):1;
     gfx.hdrNote=hdr.broken?std::string("HDR does not work here: ")+hdr.why:gfx.deep?fmt("On. White is %.0f nits, lamps and the sun go up to %.0f.",gfx.white,gfx.peak)
       :s.on?"This screen is ready for HDR: the sun, lamps and glints get brighter than white."
       :s.can?"First turn on HDR for this screen in Windows: press WINDOWS + ALT + B.":"Windows says that this screen cannot show HDR.";
@@ -177,13 +186,13 @@ struct Window {
     double t=now();float dt=pace.step(t);place();tune();
     game.padActive=focus;
     gridradio::setVolume(focus && game.mode==Game::PLAY && hero.riding() && snd.music ? .40f : 0.f); gridradio::tick();
-    game.frame(dt,gfx.deep?hdr.canvas.fb:0,pw,ph,scale*R.scale);
+    game.frame(dt,gfx.deep?hdr.canvas.fb:0,pw,ph,R.sceneScale(pw,ph));R.own=(float)(now()-t)*1000;
     if(gridPad.wantFullscreen){gridPad.wantFullscreen=false;toggleFull();}
-    pace.cost(std::max((float)(now()-t)*1000,R.gpuMs));show();
+    pace.cost(std::max(R.own,R.gpuMs));show();
   }
   void loading(float k){pump();place();glBindFramebuffer(GL_FRAMEBUFFER,0);front.loading(k,0,pw,ph);SwapBuffers(dc);if(quit)throw std::runtime_error("Startup cancelled");}
   void leave(){
-    if(cleaned)return;cleaned=true;grab(false);saves.quit();gridradio::shutdown();snd.stop();W.shut();
+    if(cleaned)return;cleaned=true;grab(false);saves.quit();under::stop();gridradio::shutdown();snd.stop();R.stopWalls();W.shut();
     if(ctx){hdr.close();wglMakeCurrent(nullptr,nullptr);wglDeleteContext(ctx);ctx=nullptr;}
     if(dc&&win)ReleaseDC(win,dc);if(win)DestroyWindow(win);
     if(gdToken)gd::GdiplusShutdown(gdToken);
@@ -216,7 +225,7 @@ struct Window {
   void run(bool smoke=false){
     open();saves.open(Saves::folder());
     game.init([this](float k){loading(k);});
-    game.warm(0,pw,ph,scale,[this](float k){loading(.95f+.05f*k);});
+    game.warm(0,pw,ph,R.sceneScale(pw,ph),[this](float k){loading(.95f+.05f*k);});
     game.in=Input();held.none(game.in);ready=true;picture();snd.start();
     if(smoke){fprintf(stderr,"GRIDLOCK startup and render passed\n");leave();return;}
     while(!quit&&!front.quit){
@@ -230,6 +239,10 @@ struct Window {
   }
 };
 int main(int argc,char**argv){
+#ifdef GRIDLOCK_DEV
+  SetErrorMode(0);  // whatever started this may have asked Windows to say nothing about crashes
+  Dev::watch();
+#endif
   Window w;
 #ifdef GRIDLOCK_DEV
   if(argc>1&&std::string(argv[1]).compare(0,7,"--trial")==0){try{w.trial(std::string(argv[1])=="--trial-seen");}catch(const std::exception&e){fprintf(stderr,"%s\n",e.what());_exit(1);}}

@@ -1,12 +1,14 @@
 # GRIDLOCK ’02 · Permission from the original author
 
+**Since 23 December 2026 the original game has a licence: the [Unlicense](LICENSE).** choom's fork uses it as well. [NOTICE.md](NOTICE.md) lists who made what and on what terms. This page keeps what the author said before that.
+
 > Do whatever you please with this repo haha
 
 [OminousIndustries, 23 December 2026](https://github.com/OminousIndustries/gridlock-02/issues/10#issuecomment-7990972741), replying to [a developer who wanted to share a Windows build privately with a colleague](https://github.com/OminousIndustries/gridlock-02/issues/10).
 
 ## Scope of this notice
 
-[Bijan Bowen’s original project](https://github.com/OminousIndustries/gridlock-02/tree/145bb977d870b7325086eb7461b2d4174f3e7e5c) shipped without a license file. This notice preserves the author’s words and adds no conditions. We have not assigned a project-wide license or dedicated the game to the public domain.
+[Bijan Bowen’s original project](https://github.com/OminousIndustries/gridlock-02/tree/145bb977d870b7325086eb7461b2d4174f3e7e5c) shipped without a license file at first. This notice preserves the author’s words from that time and adds no conditions.
 
 Separate contributors worked on the [Linux port](https://github.com/OminousIndustries/gridlock-02/pull/1), the [Windows port](https://github.com/OminousIndustries/gridlock-02/pull/3) and additions in this fork. This notice records permission for the original repository. It makes no claims on behalf of those contributors or the owners of third-party names, artwork or music. If you need formal terms for a particular use, ask the relevant rights holders.
 

@@ -2,6 +2,7 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <GL/wglext.h>
+// OpenGL 4.1 as the driver gives it out: one pointer for each function that is newer than Windows' own library.
 static PFNGLACTIVETEXTUREPROC glActiveTexture = nullptr;
 static PFNGLATTACHSHADERPROC glAttachShader = nullptr;
 static PFNGLBEGINQUERYPROC glBeginQuery = nullptr;
@@ -65,69 +66,111 @@ static PFNGLVERTEXATTRIB1FPROC glVertexAttrib1f = nullptr;
 static PFNGLVERTEXATTRIB4FPROC glVertexAttrib4f = nullptr;
 static PFNGLVERTEXATTRIBDIVISORPROC glVertexAttribDivisor = nullptr;
 static PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer = nullptr;
+static PFNGLBLENDFUNCIPROC glBlendFunci = nullptr;
+static PFNGLBUFFERSUBDATAPROC glBufferSubData = nullptr;
+static PFNGLCLEARBUFFERFVPROC glClearBufferfv = nullptr;
+static PFNGLCLIENTWAITSYNCPROC glClientWaitSync = nullptr;
+static PFNGLCOLORMASKIPROC glColorMaski = nullptr;
+static PFNGLCOPYBUFFERSUBDATAPROC glCopyBufferSubData = nullptr;
+static PFNGLDELETEPROGRAMPROC glDeleteProgram = nullptr;
+static PFNGLDELETESYNCPROC glDeleteSync = nullptr;
+static PFNGLDISABLEVERTEXATTRIBARRAYPROC glDisableVertexAttribArray = nullptr;
+static PFNGLDRAWBUFFERSPROC glDrawBuffers = nullptr;
+static PFNGLFENCESYNCPROC glFenceSync = nullptr;
+static PFNGLGETSTRINGIPROC glGetStringi = nullptr;
+static PFNGLMAPBUFFERRANGEPROC glMapBufferRange = nullptr;
+static PFNGLMULTIDRAWELEMENTSBASEVERTEXPROC glMultiDrawElementsBaseVertex = nullptr;
+static PFNGLUNIFORM4IVPROC glUniform4iv = nullptr;
+static PFNGLUNMAPBUFFERPROC glUnmapBuffer = nullptr;
 static bool gridLoadGL() {
-  if (!(glActiveTexture=reinterpret_cast<PFNGLACTIVETEXTUREPROC>(wglGetProcAddress("glActiveTexture")))) { fprintf(stderr,"Missing GL function glActiveTexture\n"); return false; }
-  if (!(glAttachShader=reinterpret_cast<PFNGLATTACHSHADERPROC>(wglGetProcAddress("glAttachShader")))) { fprintf(stderr,"Missing GL function glAttachShader\n"); return false; }
-  if (!(glBeginQuery=reinterpret_cast<PFNGLBEGINQUERYPROC>(wglGetProcAddress("glBeginQuery")))) { fprintf(stderr,"Missing GL function glBeginQuery\n"); return false; }
-  if (!(glBindBuffer=reinterpret_cast<PFNGLBINDBUFFERPROC>(wglGetProcAddress("glBindBuffer")))) { fprintf(stderr,"Missing GL function glBindBuffer\n"); return false; }
-  if (!(glBindBufferBase=reinterpret_cast<PFNGLBINDBUFFERBASEPROC>(wglGetProcAddress("glBindBufferBase")))) { fprintf(stderr,"Missing GL function glBindBufferBase\n"); return false; }
-  if (!(glBindFramebuffer=reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(wglGetProcAddress("glBindFramebuffer")))) { fprintf(stderr,"Missing GL function glBindFramebuffer\n"); return false; }
-  if (!(glBindRenderbuffer=reinterpret_cast<PFNGLBINDRENDERBUFFERPROC>(wglGetProcAddress("glBindRenderbuffer")))) { fprintf(stderr,"Missing GL function glBindRenderbuffer\n"); return false; }
-  if (!(glBindVertexArray=reinterpret_cast<PFNGLBINDVERTEXARRAYPROC>(wglGetProcAddress("glBindVertexArray")))) { fprintf(stderr,"Missing GL function glBindVertexArray\n"); return false; }
-  if (!(glBlendFuncSeparate=reinterpret_cast<PFNGLBLENDFUNCSEPARATEPROC>(wglGetProcAddress("glBlendFuncSeparate")))) { fprintf(stderr,"Missing GL function glBlendFuncSeparate\n"); return false; }
-  if (!(glBlitFramebuffer=reinterpret_cast<PFNGLBLITFRAMEBUFFERPROC>(wglGetProcAddress("glBlitFramebuffer")))) { fprintf(stderr,"Missing GL function glBlitFramebuffer\n"); return false; }
-  if (!(glBufferData=reinterpret_cast<PFNGLBUFFERDATAPROC>(wglGetProcAddress("glBufferData")))) { fprintf(stderr,"Missing GL function glBufferData\n"); return false; }
-  if (!(glCompileShader=reinterpret_cast<PFNGLCOMPILESHADERPROC>(wglGetProcAddress("glCompileShader")))) { fprintf(stderr,"Missing GL function glCompileShader\n"); return false; }
-  if (!(glCreateProgram=reinterpret_cast<PFNGLCREATEPROGRAMPROC>(wglGetProcAddress("glCreateProgram")))) { fprintf(stderr,"Missing GL function glCreateProgram\n"); return false; }
-  if (!(glCreateShader=reinterpret_cast<PFNGLCREATESHADERPROC>(wglGetProcAddress("glCreateShader")))) { fprintf(stderr,"Missing GL function glCreateShader\n"); return false; }
-  if (!(glDeleteBuffers=reinterpret_cast<PFNGLDELETEBUFFERSPROC>(wglGetProcAddress("glDeleteBuffers")))) { fprintf(stderr,"Missing GL function glDeleteBuffers\n"); return false; }
-  if (!(glDeleteFramebuffers=reinterpret_cast<PFNGLDELETEFRAMEBUFFERSPROC>(wglGetProcAddress("glDeleteFramebuffers")))) { fprintf(stderr,"Missing GL function glDeleteFramebuffers\n"); return false; }
-  if (!(glDeleteRenderbuffers=reinterpret_cast<PFNGLDELETERENDERBUFFERSPROC>(wglGetProcAddress("glDeleteRenderbuffers")))) { fprintf(stderr,"Missing GL function glDeleteRenderbuffers\n"); return false; }
-  if (!(glDeleteShader=reinterpret_cast<PFNGLDELETESHADERPROC>(wglGetProcAddress("glDeleteShader")))) { fprintf(stderr,"Missing GL function glDeleteShader\n"); return false; }
-  if (!(glDeleteVertexArrays=reinterpret_cast<PFNGLDELETEVERTEXARRAYSPROC>(wglGetProcAddress("glDeleteVertexArrays")))) { fprintf(stderr,"Missing GL function glDeleteVertexArrays\n"); return false; }
-  if (!(glDrawElementsInstanced=reinterpret_cast<PFNGLDRAWELEMENTSINSTANCEDPROC>(wglGetProcAddress("glDrawElementsInstanced")))) { fprintf(stderr,"Missing GL function glDrawElementsInstanced\n"); return false; }
-  if (!(glUniform4f=reinterpret_cast<PFNGLUNIFORM4FPROC>(wglGetProcAddress("glUniform4f")))) { fprintf(stderr,"Missing GL function glUniform4f\n"); return false; }
-  if (!(glCheckFramebufferStatus=reinterpret_cast<PFNGLCHECKFRAMEBUFFERSTATUSPROC>(wglGetProcAddress("glCheckFramebufferStatus")))) { fprintf(stderr,"Missing GL function glCheckFramebufferStatus\n"); return false; }
-  if (!(glRenderbufferStorage=reinterpret_cast<PFNGLRENDERBUFFERSTORAGEPROC>(wglGetProcAddress("glRenderbufferStorage")))) { fprintf(stderr,"Missing GL function glRenderbufferStorage\n"); return false; }
-  if (!(glDrawArraysInstanced=reinterpret_cast<PFNGLDRAWARRAYSINSTANCEDPROC>(wglGetProcAddress("glDrawArraysInstanced")))) { fprintf(stderr,"Missing GL function glDrawArraysInstanced\n"); return false; }
-  if (!(glEnableVertexAttribArray=reinterpret_cast<PFNGLENABLEVERTEXATTRIBARRAYPROC>(wglGetProcAddress("glEnableVertexAttribArray")))) { fprintf(stderr,"Missing GL function glEnableVertexAttribArray\n"); return false; }
-  if (!(glEndQuery=reinterpret_cast<PFNGLENDQUERYPROC>(wglGetProcAddress("glEndQuery")))) { fprintf(stderr,"Missing GL function glEndQuery\n"); return false; }
-  if (!(glFramebufferRenderbuffer=reinterpret_cast<PFNGLFRAMEBUFFERRENDERBUFFERPROC>(wglGetProcAddress("glFramebufferRenderbuffer")))) { fprintf(stderr,"Missing GL function glFramebufferRenderbuffer\n"); return false; }
-  if (!(glFramebufferTexture2D=reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DPROC>(wglGetProcAddress("glFramebufferTexture2D")))) { fprintf(stderr,"Missing GL function glFramebufferTexture2D\n"); return false; }
-  if (!(glFramebufferTextureLayer=reinterpret_cast<PFNGLFRAMEBUFFERTEXTURELAYERPROC>(wglGetProcAddress("glFramebufferTextureLayer")))) { fprintf(stderr,"Missing GL function glFramebufferTextureLayer\n"); return false; }
-  if (!(glGenBuffers=reinterpret_cast<PFNGLGENBUFFERSPROC>(wglGetProcAddress("glGenBuffers")))) { fprintf(stderr,"Missing GL function glGenBuffers\n"); return false; }
-  if (!(glGenFramebuffers=reinterpret_cast<PFNGLGENFRAMEBUFFERSPROC>(wglGetProcAddress("glGenFramebuffers")))) { fprintf(stderr,"Missing GL function glGenFramebuffers\n"); return false; }
-  if (!(glGenQueries=reinterpret_cast<PFNGLGENQUERIESPROC>(wglGetProcAddress("glGenQueries")))) { fprintf(stderr,"Missing GL function glGenQueries\n"); return false; }
-  if (!(glGenRenderbuffers=reinterpret_cast<PFNGLGENRENDERBUFFERSPROC>(wglGetProcAddress("glGenRenderbuffers")))) { fprintf(stderr,"Missing GL function glGenRenderbuffers\n"); return false; }
-  if (!(glGenVertexArrays=reinterpret_cast<PFNGLGENVERTEXARRAYSPROC>(wglGetProcAddress("glGenVertexArrays")))) { fprintf(stderr,"Missing GL function glGenVertexArrays\n"); return false; }
-  if (!(glGenerateMipmap=reinterpret_cast<PFNGLGENERATEMIPMAPPROC>(wglGetProcAddress("glGenerateMipmap")))) { fprintf(stderr,"Missing GL function glGenerateMipmap\n"); return false; }
-  if (!(glGetProgramInfoLog=reinterpret_cast<PFNGLGETPROGRAMINFOLOGPROC>(wglGetProcAddress("glGetProgramInfoLog")))) { fprintf(stderr,"Missing GL function glGetProgramInfoLog\n"); return false; }
-  if (!(glGetProgramiv=reinterpret_cast<PFNGLGETPROGRAMIVPROC>(wglGetProcAddress("glGetProgramiv")))) { fprintf(stderr,"Missing GL function glGetProgramiv\n"); return false; }
-  if (!(glGetQueryObjectiv=reinterpret_cast<PFNGLGETQUERYOBJECTIVPROC>(wglGetProcAddress("glGetQueryObjectiv")))) { fprintf(stderr,"Missing GL function glGetQueryObjectiv\n"); return false; }
-  if (!(glGetQueryObjectui64v=reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(wglGetProcAddress("glGetQueryObjectui64v")))) { fprintf(stderr,"Missing GL function glGetQueryObjectui64v\n"); return false; }
-  if (!(glGetShaderInfoLog=reinterpret_cast<PFNGLGETSHADERINFOLOGPROC>(wglGetProcAddress("glGetShaderInfoLog")))) { fprintf(stderr,"Missing GL function glGetShaderInfoLog\n"); return false; }
-  if (!(glGetShaderiv=reinterpret_cast<PFNGLGETSHADERIVPROC>(wglGetProcAddress("glGetShaderiv")))) { fprintf(stderr,"Missing GL function glGetShaderiv\n"); return false; }
-  if (!(glGetUniformBlockIndex=reinterpret_cast<PFNGLGETUNIFORMBLOCKINDEXPROC>(wglGetProcAddress("glGetUniformBlockIndex")))) { fprintf(stderr,"Missing GL function glGetUniformBlockIndex\n"); return false; }
-  if (!(glGetUniformLocation=reinterpret_cast<PFNGLGETUNIFORMLOCATIONPROC>(wglGetProcAddress("glGetUniformLocation")))) { fprintf(stderr,"Missing GL function glGetUniformLocation\n"); return false; }
-  if (!(glLinkProgram=reinterpret_cast<PFNGLLINKPROGRAMPROC>(wglGetProcAddress("glLinkProgram")))) { fprintf(stderr,"Missing GL function glLinkProgram\n"); return false; }
-  if (!(glMultiDrawArrays=reinterpret_cast<PFNGLMULTIDRAWARRAYSPROC>(wglGetProcAddress("glMultiDrawArrays")))) { fprintf(stderr,"Missing GL function glMultiDrawArrays\n"); return false; }
-  if (!(glRenderbufferStorageMultisample=reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC>(wglGetProcAddress("glRenderbufferStorageMultisample")))) { fprintf(stderr,"Missing GL function glRenderbufferStorageMultisample\n"); return false; }
-  if (!(glSampleMaski=reinterpret_cast<PFNGLSAMPLEMASKIPROC>(wglGetProcAddress("glSampleMaski")))) { fprintf(stderr,"Missing GL function glSampleMaski\n"); return false; }
-  if (!(glShaderSource=reinterpret_cast<PFNGLSHADERSOURCEPROC>(wglGetProcAddress("glShaderSource")))) { fprintf(stderr,"Missing GL function glShaderSource\n"); return false; }
-  if (!(glTexImage2DMultisample=reinterpret_cast<PFNGLTEXIMAGE2DMULTISAMPLEPROC>(wglGetProcAddress("glTexImage2DMultisample")))) { fprintf(stderr,"Missing GL function glTexImage2DMultisample\n"); return false; }
-  if (!(glTexImage3D=reinterpret_cast<PFNGLTEXIMAGE3DPROC>(wglGetProcAddress("glTexImage3D")))) { fprintf(stderr,"Missing GL function glTexImage3D\n"); return false; }
-  if (!(glTexSubImage3D=reinterpret_cast<PFNGLTEXSUBIMAGE3DPROC>(wglGetProcAddress("glTexSubImage3D")))) { fprintf(stderr,"Missing GL function glTexSubImage3D\n"); return false; }
-  if (!(glUniform1f=reinterpret_cast<PFNGLUNIFORM1FPROC>(wglGetProcAddress("glUniform1f")))) { fprintf(stderr,"Missing GL function glUniform1f\n"); return false; }
-  if (!(glUniform1i=reinterpret_cast<PFNGLUNIFORM1IPROC>(wglGetProcAddress("glUniform1i")))) { fprintf(stderr,"Missing GL function glUniform1i\n"); return false; }
-  if (!(glUniform2f=reinterpret_cast<PFNGLUNIFORM2FPROC>(wglGetProcAddress("glUniform2f")))) { fprintf(stderr,"Missing GL function glUniform2f\n"); return false; }
-  if (!(glUniform3f=reinterpret_cast<PFNGLUNIFORM3FPROC>(wglGetProcAddress("glUniform3f")))) { fprintf(stderr,"Missing GL function glUniform3f\n"); return false; }
-  if (!(glUniform4fv=reinterpret_cast<PFNGLUNIFORM4FVPROC>(wglGetProcAddress("glUniform4fv")))) { fprintf(stderr,"Missing GL function glUniform4fv\n"); return false; }
-  if (!(glUniformBlockBinding=reinterpret_cast<PFNGLUNIFORMBLOCKBINDINGPROC>(wglGetProcAddress("glUniformBlockBinding")))) { fprintf(stderr,"Missing GL function glUniformBlockBinding\n"); return false; }
-  if (!(glUniformMatrix4fv=reinterpret_cast<PFNGLUNIFORMMATRIX4FVPROC>(wglGetProcAddress("glUniformMatrix4fv")))) { fprintf(stderr,"Missing GL function glUniformMatrix4fv\n"); return false; }
-  if (!(glUseProgram=reinterpret_cast<PFNGLUSEPROGRAMPROC>(wglGetProcAddress("glUseProgram")))) { fprintf(stderr,"Missing GL function glUseProgram\n"); return false; }
-  if (!(glVertexAttrib1f=reinterpret_cast<PFNGLVERTEXATTRIB1FPROC>(wglGetProcAddress("glVertexAttrib1f")))) { fprintf(stderr,"Missing GL function glVertexAttrib1f\n"); return false; }
-  if (!(glVertexAttrib4f=reinterpret_cast<PFNGLVERTEXATTRIB4FPROC>(wglGetProcAddress("glVertexAttrib4f")))) { fprintf(stderr,"Missing GL function glVertexAttrib4f\n"); return false; }
-  if (!(glVertexAttribDivisor=reinterpret_cast<PFNGLVERTEXATTRIBDIVISORPROC>(wglGetProcAddress("glVertexAttribDivisor")))) { fprintf(stderr,"Missing GL function glVertexAttribDivisor\n"); return false; }
-  if (!(glVertexAttribPointer=reinterpret_cast<PFNGLVERTEXATTRIBPOINTERPROC>(wglGetProcAddress("glVertexAttribPointer")))) { fprintf(stderr,"Missing GL function glVertexAttribPointer\n"); return false; }
- return true;
+  bool all = true;
+  auto get = [&](auto &f, const char *name) {
+    const PROC p = wglGetProcAddress(name);
+    const auto n = (intptr_t)p;
+    if (n >= -1 && n <= 3) {
+      fprintf(stderr, "Missing GL function %s\n", name);
+      all = false;
+    } else
+      f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(p);
+  };
+  get(glActiveTexture, "glActiveTexture");
+  get(glAttachShader, "glAttachShader");
+  get(glBeginQuery, "glBeginQuery");
+  get(glBindBuffer, "glBindBuffer");
+  get(glBindBufferBase, "glBindBufferBase");
+  get(glBindFramebuffer, "glBindFramebuffer");
+  get(glBindRenderbuffer, "glBindRenderbuffer");
+  get(glBindVertexArray, "glBindVertexArray");
+  get(glBlendFuncSeparate, "glBlendFuncSeparate");
+  get(glBlitFramebuffer, "glBlitFramebuffer");
+  get(glBufferData, "glBufferData");
+  get(glCompileShader, "glCompileShader");
+  get(glCreateProgram, "glCreateProgram");
+  get(glCreateShader, "glCreateShader");
+  get(glDeleteBuffers, "glDeleteBuffers");
+  get(glDeleteFramebuffers, "glDeleteFramebuffers");
+  get(glDeleteRenderbuffers, "glDeleteRenderbuffers");
+  get(glDeleteShader, "glDeleteShader");
+  get(glDeleteVertexArrays, "glDeleteVertexArrays");
+  get(glDrawElementsInstanced, "glDrawElementsInstanced");
+  get(glUniform4f, "glUniform4f");
+  get(glCheckFramebufferStatus, "glCheckFramebufferStatus");
+  get(glRenderbufferStorage, "glRenderbufferStorage");
+  get(glDrawArraysInstanced, "glDrawArraysInstanced");
+  get(glEnableVertexAttribArray, "glEnableVertexAttribArray");
+  get(glEndQuery, "glEndQuery");
+  get(glFramebufferRenderbuffer, "glFramebufferRenderbuffer");
+  get(glFramebufferTexture2D, "glFramebufferTexture2D");
+  get(glFramebufferTextureLayer, "glFramebufferTextureLayer");
+  get(glGenBuffers, "glGenBuffers");
+  get(glGenFramebuffers, "glGenFramebuffers");
+  get(glGenQueries, "glGenQueries");
+  get(glGenRenderbuffers, "glGenRenderbuffers");
+  get(glGenVertexArrays, "glGenVertexArrays");
+  get(glGenerateMipmap, "glGenerateMipmap");
+  get(glGetProgramInfoLog, "glGetProgramInfoLog");
+  get(glGetProgramiv, "glGetProgramiv");
+  get(glGetQueryObjectiv, "glGetQueryObjectiv");
+  get(glGetQueryObjectui64v, "glGetQueryObjectui64v");
+  get(glGetShaderInfoLog, "glGetShaderInfoLog");
+  get(glGetShaderiv, "glGetShaderiv");
+  get(glGetUniformBlockIndex, "glGetUniformBlockIndex");
+  get(glGetUniformLocation, "glGetUniformLocation");
+  get(glLinkProgram, "glLinkProgram");
+  get(glMultiDrawArrays, "glMultiDrawArrays");
+  get(glRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
+  get(glSampleMaski, "glSampleMaski");
+  get(glShaderSource, "glShaderSource");
+  get(glTexImage2DMultisample, "glTexImage2DMultisample");
+  get(glTexImage3D, "glTexImage3D");
+  get(glTexSubImage3D, "glTexSubImage3D");
+  get(glUniform1f, "glUniform1f");
+  get(glUniform1i, "glUniform1i");
+  get(glUniform2f, "glUniform2f");
+  get(glUniform3f, "glUniform3f");
+  get(glUniform4fv, "glUniform4fv");
+  get(glUniformBlockBinding, "glUniformBlockBinding");
+  get(glUniformMatrix4fv, "glUniformMatrix4fv");
+  get(glUseProgram, "glUseProgram");
+  get(glVertexAttrib1f, "glVertexAttrib1f");
+  get(glVertexAttrib4f, "glVertexAttrib4f");
+  get(glVertexAttribDivisor, "glVertexAttribDivisor");
+  get(glVertexAttribPointer, "glVertexAttribPointer");
+  get(glBlendFunci, "glBlendFunci");
+  get(glBufferSubData, "glBufferSubData");
+  get(glClearBufferfv, "glClearBufferfv");
+  get(glClientWaitSync, "glClientWaitSync");
+  get(glColorMaski, "glColorMaski");
+  get(glCopyBufferSubData, "glCopyBufferSubData");
+  get(glDeleteProgram, "glDeleteProgram");
+  get(glDeleteSync, "glDeleteSync");
+  get(glDisableVertexAttribArray, "glDisableVertexAttribArray");
+  get(glDrawBuffers, "glDrawBuffers");
+  get(glFenceSync, "glFenceSync");
+  get(glGetStringi, "glGetStringi");
+  get(glMapBufferRange, "glMapBufferRange");
+  get(glMultiDrawElementsBaseVertex, "glMultiDrawElementsBaseVertex");
+  get(glUniform4iv, "glUniform4iv");
+  get(glUnmapBuffer, "glUnmapBuffer");
+  return all;
 }

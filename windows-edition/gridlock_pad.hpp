@@ -82,7 +82,7 @@ struct GridPad {
     const bool allowed=active&&!menu&&!replay&&!hero.dead&&!hero.busted;
     if(!keyboardF2&&!keyboardF3)keyboardLatch=false;
     Wheel keyboardDesired=allowed&&keyboardF3&&riding?RADIO:
-                          allowed&&keyboardF2&&hero.mode==PM_FOOT?WEAPON:NONE;
+                          allowed&&keyboardF2&&hero.mode==PM_FOOT&&!under::run.on()?WEAPON:NONE;
     if(!keyboardOwned&&!keyboardLatch&&keyboardDesired!=NONE) {
       if(wheel!=NONE)finish(false);
       keyboardOwned=true;wheel=keyboardDesired;keyboardAim={};
@@ -216,7 +216,7 @@ struct GridPad {
       if(len(rs)>.01f){in.mx+=rs.x*dt*650;in.my-=rs.y*dt*520;}
     } else {
       if (!held(LB) && !held(L) && !keyboard[K_MUSIC]) wheelLatch=false;
-      Wheel desired=held(L)&&ride&&(wheel==RADIO||!held(LB)) ? RADIO : held(LB)&&!trick&&!ride&&!heli ? WEAPON : NONE;
+      Wheel desired=held(L)&&ride&&(wheel==RADIO||!held(LB)) ? RADIO : held(LB)&&!trick&&!ride&&!heli&&!under::run.on() ? WEAPON : NONE;
       if(wheel==NONE && !wheelLatch && desired!=NONE) {
         wheel=desired;sel=-1;
         if (wheel==RADIO) {radioPage=currentRadio()/PAGE_SIZE;sel=currentRadio()%PAGE_SIZE;}
@@ -265,6 +265,13 @@ struct GridPad {
             btn(K_OLLIE,A);btn(K_OLLIE,X);btn(K_MANUAL,RB);btn(K_BOARD,U);if(leftT)btn(K_T,L);
             btn(K_ACT,B);
             flick(rs,dt,key);
+          } else if(under::run.on()&&under::me.frozen) { // below ground, at the supplies or the pay slip
+            move(ls);btn(K_UP,U);btn(K_DOWN,D);btn(K_LEFT,L);p[K_ACT]=0;btn(K_RIGHT,R);p[K_METHOD]=0;
+            btn(K_OK,A);p[K_ENTER]=0;btn(K_PAUSE,B);btn(K_RESET,X);
+          } else if(under::run.on()) { // below ground: RB next tool, LB the one before, B reload, R3 flashlight, Y or cross right for the supplies and the stairs
+            p[K_ENTER]=0;p[K_METHOD]=0;p[K_FOCUS]=0;
+            move(ls);btn(K_MANUAL,A);btn(K_OLLIE,X);btn(K_RESET,B);btn(K_Q,LB);if(edge(RB))front.wheel-=1;btn(K_ACT,Y);btn(K_X,LS);btn(K_V,RS);btn(K_MUSIC,L);
+            key(K_FIRE,rt);if(lt>.3f)key(K_AIM,lt);
           } else {
             // GTA V: A sprint, X jump, B punch, RB kick, LT locks on and aims, RT attacks, L3 sneaks
             move(ls);btn(K_MANUAL,A);btn(K_OLLIE,X);btn(K_KICK,B);btn(K_HEEL,RB);if(!both)btn(K_X,LS);

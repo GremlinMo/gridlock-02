@@ -4,6 +4,42 @@ Every update raises the version number and gets its own entry here, newest first
 The version is shown on the title screen, on the pause screen and in the window title.
 Your old save works with every version listed here.
 
+## Patch version 1.03 - 25 December 2026
+
+This version brings the work of other developers into our game. Thank you to:
+- **[OminousIndustries](https://github.com/OminousIndustries/gridlock-02)** (Bijan Bowen), who made the original GRIDLOCK '02 that all of this is built on.
+- **[donpimponnousacondom-afk](https://github.com/donpimponnousacondom-afk/gridlock-02)** (choom), who made the subway job HEADHUNT, the IFONE, the Hondas, Lott Demolition and the new picture.
+
+Their fork builds on the Linux port by [Miguel Andrade](https://github.com/OminousIndustries/gridlock-02/pull/1) and the Windows port by [Exvin2](https://github.com/OminousIndustries/gridlock-02/pull/3).
+
+### New from choom's fork
+- **HEADHUNT**: a job in the subway. After dark, about half past seven, green vapour rises from the subway stairs. Press `E` at the gate, or accept a job on the IFONE. Clear the platform, spend your pay, and take the train to the next stop or go home.
+- **IFONE**: a second phone with a real screen, on `F4`: a tiny GRIDLOCK, Snake, camera, maps, mail and more. Our own phone stays on `Y`.
+- **Five Hondas**, parked nose to tail one block south of the park. `Shift` + `C` in a car opens the photo mode.
+- **Lott Demolition**: a chain saw and a rocket launcher lie at the bench on West 47th Street, east of the park. House walls can now be opened up brick by brick.
+- **Things fall, roll and pile up** by proper physics (Jolt).
+- **New lighting, materials and reflections**, and new sounds for guns, rubble and echoes.
+- **Bullets go where the crosshair is** and leave marks. The mouse speed is now a slider from 0.10 to 20.
+
+### What we kept from our own version
+Where both had something similar, the better one stayed: our phone, weapon wheel (`F2`), radio wheel (`F3`), aiming help, controller support, recorded voices and engines, thunderstorms, shops, police helicopter, HDR and the advanced graphics page.
+
+### Fixed
+- Every start of the game gave up to 900 followers for a skateboard record you already had. Followers now stay as they were saved.
+- Without the recorded voices (`data\voices.gpk`) the game could still close by itself, because the Windows voice engine fails when several lines are read at once. It now reads one line at a time.
+
+### Good to know
+- Speed, measured on a GeForce RTX 3080 at 1700 x 956 without a limit: at night about 440 pictures a second instead of 360, by day 15 to 25% fewer than in 1.02 (about 300 to 415 instead of 400 to 490).
+- The game needs about 1 GB more memory than 1.02.
+- Subway and IFONE were tested with simulated controller input, not with a real controller. HDR still has not been seen on an HDR screen.
+
+### Licence
+- The original game and choom's fork are now in the public domain under the **Unlicense**. The text is in `LICENSE` (`LICENSE.txt` in the download), and `NOTICE.md` lists who made what and on what terms.
+- Jolt Physics is under the MIT licence.
+
+### Not in this version: zombie mode
+**[nopnop9090](https://github.com/nopnop9090/gridlock-02)** made a zombie mode for GRIDLOCK '02. Their fork does not state a licence so far, so none of their work is in here. You can get it from [their fork](https://github.com/nopnop9090/gridlock-02).
+
 ## Patch version 1.02 - 24 December 2026
 
 ### New: advanced graphics settings

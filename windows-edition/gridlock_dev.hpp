@@ -6,14 +6,18 @@
 //   ride kind          sit in a new vehicle           cash n | heat n | gun w ammo | look yaw pitch | page n | say (prints where he is)
 //   do name [n]        whatever devDo() knows
 #pragma once
+#ifdef GRIDLOCK_PROBE
+#include GRIDLOCK_PROBE
+#endif
 #ifndef GRIDLOCK_EXTRAS
 static bool devDo(const std::string &, float) { return false; }
 #endif
+#include <csignal>
 struct Dev {
   static int key(const std::string &s) {
     static const char *n[] = {"UP",   "DOWN",   "LEFT",  "RIGHT", "OLLIE", "KICK", "HEEL",  "SHOVE", "TRE",  "HARD", "IMP", "INDY", "METHOD",
                               "MANUAL", "REPLAY", "CAM",  "RESET", "MUSIC", "PAUSE", "FULL", "HELP",  "ENTER", "BOARD", "HORN", "ACT", "Q",
-                              "X",    "V",      "T",     "1",     "2",     "3",    "4",     "5",     "OK",   "FIRE", "AIM", "PHONE", "BUILD", "FOCUS"};
+                              "X",    "V",      "T",     "PHONE", "1",     "2",     "3",    "4",     "5",     "6",    "OK",   "FIRE", "AIM", "IFONE", "BUILD", "FOCUS", "PERF"};
     for (int i = 0; i < (int)(sizeof n / sizeof *n); i++)
       if (s == n[i]) return i;
     fprintf(stderr, "no key %s\n", s.c_str());
@@ -82,8 +86,28 @@ struct Dev {
     fflush(stderr);
     return EXCEPTION_EXECUTE_HANDLER;
   }
-  static int run(const char *script, const std::string &out, int pw, int ph, float scale) {
+  static void gaveUp(int) {  // abort(), by whoever: the same list of addresses
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    EXCEPTION_RECORD r{};
+    r.ExceptionCode = 0xAB0247;
+    r.ExceptionAddress = (void *)c.Rip;
+    EXCEPTION_POINTERS e{&r, &c};
+    fell(&e);
+    fprintf(stderr, "in thread %lu\n", GetCurrentThreadId());
+    fflush(stderr);
+    _exit(77);
+  }
+  static void watch() {
     SetUnhandledExceptionFilter(fell);
+    signal(SIGABRT, gaveUp);
+    std::set_terminate([] {
+      fprintf(stderr, "terminate\n");
+      fflush(stderr);
+      abort();
+    });
+  }
+  static int run(const char *script, const std::string &out, int pw, int ph, float scale) {
     GLuint fb = 0, tx = 0;
     glGenTextures(1, &tx);
     glActiveTexture(GL_TEXTURE0);
@@ -426,6 +450,9 @@ struct Dev {
         else
           front.go((Front::Page)(int)v[0]);
         if (n > 1) front.tab = (int)v[1];
+      } else if (cmd == "sky") {  // sky n: the weather of the options page, there at once
+        front.sky = (int)v[0];
+        for (int i = 0; i < 600; i++) gWeather.step(front.sky, .1f);
       } else if (cmd == "scan")
         scan = v[0] > 0;
       else if (cmd == "trace")
@@ -463,7 +490,7 @@ struct Dev {
                 each[(size_t)(m * .99)] * 1000, (int)std::count_if(std::begin(cars.v), std::end(cars.v), [](const auto &q) { return q.on; }), (int)std::count_if(std::begin(life.npc), std::end(life.npc), [](const auto &q) { return q.on; }));
       } else if (cmd == "gfx") {  // gfx i v: setting i of struct Gfx; -1: a quality level; -2: how much brighter than white the picture may be
         if (v[0] < -1)
-          R.hdrK = v[1];
+          R.headroom = std::max(1.f, v[1]);
         else if (v[0] < 0)
           gfx.preset((int)v[1]);
         else
@@ -482,7 +509,7 @@ struct Dev {
         const GLuint was = fb;
         float times = 5;
         sscanf(rest, "%*s %f", &times);
-        R.hdrK = times;
+        R.headroom = times;
         const bool good = T.open(win, pw, ph);
         if (good) {
           for (int i = 0; i < 4; i++) {
@@ -523,7 +550,12 @@ struct Dev {
         } else
           fprintf(stderr, "HDR failed: %s\n", T.why);
         fb = was;
-        R.hdrK = 0;
+        R.headroom = 1;
+#ifdef GRIDLOCK_PROBE
+#define PROBE_COMMANDS
+#include GRIDLOCK_PROBE
+#undef PROBE_COMMANDS
+#endif
       } else if (cmd == "say")
         fprintf(stderr, "t %.1f mode %d p %.2f %.2f %.2f yaw %.2f v %.2f hp %.2f cash %ld heat %.2f weapon %d veh %d hour %.2f frame ms %.2f gpu %.2f\n", gTime,
                 (int)hero.mode, hero.p.x, hero.p.y, hero.p.z, hero.yaw, len(hero.v), hero.hp, hero.cash, hero.heat, hero.weapon, hero.veh, gEnv.hour,

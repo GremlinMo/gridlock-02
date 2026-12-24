@@ -111,8 +111,13 @@ inline std::string plain(const std::string &in) {
   return out;
 }
 
-// Speaks on the thread that made it.
+// Speaks on the thread that made it. Windows' engine falls over, and the whole game with it, when several threads are in it at the same time, though each has a
+// voice of its own (three at once: gone within seconds, three times out of four). So one after the other.
 class Speaker {
+  static std::mutex &turn() {
+    static std::mutex m;
+    return m;
+  }
   ISpVoice *voice = nullptr;
   std::vector<ISpObjectToken *> token[2];  // men, women
   bool com = false;
@@ -134,6 +139,7 @@ class Speaker {
                       iVoice = {0x6c44df74, 0x72b9, 0x4992, {0xa1, 0xec, 0xef, 0x99, 0x6e, 0x04, 0x22, 0xd4}},
                       cCat = {0xa910187f, 0x0c7a, 0x45ac, {0x92, 0xcc, 0x59, 0xed, 0xaf, 0xb7, 0x7b, 0x53}},
                       iCat = {0x2d3d3845, 0x39af, 0x4850, {0xbb, 0xf9, 0x40, 0xb4, 0x97, 0x80, 0x01, 0x1d}};
+    std::lock_guard<std::mutex> alone(turn());
     com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     if (FAILED(CoCreateInstance(cVoice, nullptr, CLSCTX_ALL, iVoice, (void **)&voice)) || !voice) return false;
     // the newer set of voices first; the older one only if that has none
@@ -167,6 +173,7 @@ class Speaker {
     return !token[0].empty() || !token[1].empty();
   }
   ~Speaker() {
+    std::lock_guard<std::mutex> alone(turn());
     for (auto &k : token)
       for (auto *t : k) t->Release();
     if (voice) voice->Release();
@@ -180,6 +187,7 @@ class Speaker {
                       wfx = {0xc31adbae, 0x527f, 0x4ff5, {0xa2, 0x30, 0xf6, 0x2b, 0xb6, 0x1f, 0xf7, 0x0c}};
     std::vector<float> out;
     if (!voice) return out;
+    std::lock_guard<std::mutex> alone(turn());
     const auto &kind = token[p.fem].empty() ? token[!p.fem] : token[p.fem];
     if (kind.empty() || FAILED(voice->SetVoice(kind[(size_t)std::abs(p.voice) % kind.size()]))) return out;
     IStream *mem = nullptr;

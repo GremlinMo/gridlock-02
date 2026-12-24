@@ -12,6 +12,7 @@
 - GTA-style Xbox controller mapping, keyboard/mouse, weapon and radio selection wheels, Australian and worldwide internet radio with offline fallback.
 - Four subsequent updates covering expanded city life, skateboard tricks, shops and activities, street conversations, recorded voices and engine audio, weather, lighting, aiming assistance and controller map fixes.
 - Advanced graphics settings: quality levels, MSAA and FXAA anti-aliasing, resolution, HDR output, V-sync, frame rate limit and every effect on its own.
+- New in 1.03, from [choom's fork](https://github.com/donpimponnousacondom-afk/gridlock-02): the subway job HEADHUNT, the IFONE, five Hondas with a photo mode, Lott Demolition with walls that open up brick by brick, Jolt physics, and new lighting and materials.
 - Original procedural world, missions, vehicles and game systems.
 
 Patches since then carry version numbers: see [PATCH_NOTES.md](PATCH_NOTES.md).
@@ -28,6 +29,21 @@ Build the current Windows source with [windows-edition/build-windows.cmd](window
 
 ## Credits and source history
 
-Original game: [Bijan Bowen / Ominous Industries](https://github.com/OminousIndustries/gridlock-02). This repository is forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponnousacondom-afk/gridlock-02). The parent fork's current code is preserved at the root; its [README](https://github.com/donpimponnousacondom-afk/gridlock-02/blob/main/README.md) describes its separate enhancements, not this Windows edition. Our independent Windows implementation is in `windows-edition/`.
+This game is the work of several people. Thank you to all of them:
 
-Windows adaptation and four updates: Mike (GremlinMo), with AI-assisted development. See the original [permission notice](LICENSE.md) and the sound recording credits in [UPDATES.md](UPDATES.md). No claim is made to ownership of the original game or third-party assets, and no new project-wide license is imposed.
+| What | Who |
+| --- | --- |
+| The original GRIDLOCK ’02 | [Bijan Bowen / OminousIndustries](https://github.com/OminousIndustries/gridlock-02) |
+| HEADHUNT, IFONE, Hondas, Lott Demolition, the new picture and more, part of this edition since 1.03 | [choom / donpimponnousacondom-afk](https://github.com/donpimponnousacondom-afk/gridlock-02) |
+| The Linux and Windows ports that choom's fork builds on | [Miguel Andrade](https://github.com/OminousIndustries/gridlock-02/pull/1) and [Exvin2](https://github.com/OminousIndustries/gridlock-02/pull/3) |
+| Jolt Physics | [Jorrit Rouwe](https://github.com/jrouwe/JoltPhysics) |
+| Movement clips | [Mesh2Motion](https://mesh2motion.org) |
+| Windows edition: window, controller, HDR, graphics settings, shops, helicopter, weather and the rest | Mike (GremlinMo), with AI-assisted development |
+
+There is also a zombie mode for GRIDLOCK ’02, made by [nopnop9090](https://github.com/nopnop9090/gridlock-02). It is not part of this edition, because its author has not stated a licence so far.
+
+This repository is forked from [donpimponnousacondom-afk/gridlock-02](https://github.com/donpimponnousacondom-afk/gridlock-02). The file `gridlock.cpp` at the root is that fork's code as it was when this repository was made. The Windows edition is in `windows-edition/`.
+
+## Licence
+
+The original game and what choom's fork added are in the public domain under the [Unlicense](LICENSE). Jolt Physics is under the MIT licence. Other parts have terms of their own: [NOTICE.md](NOTICE.md) lists who made what and on what terms, and [UPDATES.md](UPDATES.md) credits the sound recordings. What the original author said before there was a licence is kept in [LICENSE.md](LICENSE.md).

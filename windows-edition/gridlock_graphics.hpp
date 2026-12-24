@@ -3,6 +3,7 @@
 #pragma once
 struct Gfx {
   enum What { MSAA, FXAA, SCALE, SHARP, SHADOW, REFLECT, AO, GI, BEAMS, DETAIL, FILTER, BLOOM, BLUR, LENS, DOF, GRAIN, SYNC, LIMIT, COUNTER, BRIGHT, FULL, HDR, WHITE, PEAK, N };
+  static const int TEMPORAL = 4;
   static const int SAVED = 40;  // numbers in the save file; the first tells that there are any
   struct Item {
     const char *name, *note;
@@ -11,13 +12,13 @@ struct Gfx {
   };
   static const Item &item(int i) {  // in the order of enum What
     static const Item T[N] = {
-        {"Anti-aliasing (MSAA)", "Smooths the edges of everything. More is smoother and costs the graphics card more.", 2, {"OFF", "2X", "4X", "8X"}},
+        {"Anti-aliasing", "TEMPORAL smooths everything over several pictures and costs little. MSAA smooths edges only and costs more.", 4, {"OFF", "MSAA 2X", "MSAA 4X", "MSAA 8X", "TEMPORAL"}},
         {"Anti-aliasing (FXAA)", "Smooths the finished picture, wires and signs too. Costs almost nothing, looks a little softer.", 0, {"OFF", "ON"}},
         {"Resolution", "How finely the city is drawn before it is fitted to the window. Above 100% smooths everything, at a high price.", 0,
          {"AUTOMATIC", "50%", "67%", "75%", "85%", "100%", "125%", "150%", "200%"}},
-        {"Sharpness", "Brings out fine detail. Useful with a low resolution or FXAA.", 0, {"OFF", "A LITTLE", "STRONG"}},
+        {"Sharpness", "Brings out fine detail.", 1, {"OFF", "NORMAL", "STRONG"}},
         {"Shadows", "How fine the shadows are.", 1, {"LOW", "NORMAL", "HIGH", "ULTRA"}},
-        {"Reflections", "High shows the real street in paint and glass, low only in puddles and on the river.", 2, {"OFF", "LOW", "HIGH"}},
+        {"Reflections", "High shows the real street in car paint and glass, low only in puddles and on the river.", 2, {"OFF", "LOW", "HIGH"}},
         {"Ambient occlusion", "Soft shade in corners, under cars and where things touch.", 1, {"OFF", "ON"}},
         {"Bounced light", "Signs and bright walls throw their colour on what is near them.", 1, {"OFF", "ON"}},
         {"Light beams", "Lamps and headlights light up the air itself, most of all in fog and rain.", 1, {"OFF", "ON"}},
@@ -31,7 +32,7 @@ struct Gfx {
         {"V-sync", "On: no torn pictures. Off: the lowest delay, but pictures can tear.", 1, {"OFF", "ON"}},
         {"Frame rate limit", "Automatic follows the screen. A limit keeps the PC cooler and quieter.", 0,
          {"AUTOMATIC", "30", "60", "75", "90", "120", "144", "165", "240", "NONE"}},
-        {"Show frame rate", "Frames per second in the corner of the picture.", 0, {"OFF", "ON"}},
+        {"Show frame rate", "Frames per second in the corner of the picture. DETAILED also draws how even they are.", 0, {"OFF", "ON", "DETAILED"}},
         {"Brightness", "Lifts or darkens the picture.", 5, {"-5", "-4", "-3", "-2", "-1", "0", "+1", "+2", "+3", "+4", "+5"}},
         {"Full screen", "The same as ALT + ENTER.", 0, {"OFF", "ON"}},
         {"HDR", "", 0, {"OFF", "ON"}},
@@ -50,7 +51,8 @@ struct Gfx {
     for (int i = 0; i < N; i++) v[i] = item(i).def;
   }
   bool on(What w) const { return v[w] > 0; }
-  int samples() const { return std::min(most, 1 << v[MSAA]); }
+  bool temporal() const { return v[MSAA] == TEMPORAL; }
+  int samples() const { return std::min(most, temporal() ? 4 : 1 << v[MSAA]); }
   int shadow() const { return 1024 * (v[SHADOW] + 1); }
   float part() const {  // share of the window's width and height that is drawn; 0: the game sees to it
     static const float P[] = {0, .5f, .67f, .75f, .85f, 1, 1.25f, 1.5f, 2};
@@ -64,9 +66,9 @@ struct Gfx {
   void change(int i, int d) {
     const int n = (int)item(i).is.size();
     v[i] = (v[i] + d + n) % n;
-    if (i == MSAA && (1 << v[i]) > most) {
+    if (i == MSAA && !temporal() && (1 << v[i]) > most) {
       if (d > 0)
-        v[i] = 0;
+        v[i] = TEMPORAL;
       else
         while (v[i] > 0 && (1 << v[i]) > most) v[i]--;
     }
@@ -74,7 +76,7 @@ struct Gfx {
   // The levels, for the settings that cost time.
   static const int LEVELS = 4, PARTS = 11;
   static const int (&level(int l))[PARTS] {
-    static const int L[LEVELS][PARTS] = {{0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1}, {1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1}, {2, 0, 0, 1, 2, 1, 1, 1, 1, 2, 1}, {3, 0, 5, 3, 2, 1, 1, 1, 2, 3, 1}};
+    static const int L[LEVELS][PARTS] = {{0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 1}, {4, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1}, {4, 0, 0, 1, 2, 1, 1, 1, 1, 2, 1}, {4, 0, 5, 3, 2, 1, 1, 1, 2, 3, 1}};
     return L[l];
   }
   static What partOf(int k) {
@@ -84,23 +86,26 @@ struct Gfx {
   int preset() const {  // LEVELS: his own mixture
     for (int l = 0; l < LEVELS; l++) {
       bool same = true;
-      for (int k = 0; k < PARTS; k++) same = same && (v[partOf(k)] == level(l)[k] || (partOf(k) == MSAA && samples() == most && (1 << level(l)[k]) >= most));
+      for (int k = 0; k < PARTS; k++) same = same && v[partOf(k)] == level(l)[k];
       if (same) return l;
     }
     return LEVELS;
   }
   void preset(int l) {
     for (int k = 0; k < PARTS; k++) v[partOf(k)] = level(l)[k];
-    while (v[MSAA] > 0 && (1 << v[MSAA]) > most) v[MSAA]--;
   }
   void put(float *a) const {
     for (int i = 0; i < SAVED; i++) a[i] = 0;
-    a[0] = 1;
+    a[0] = 2;  // 1: before version 1.03, which brought smoothing over time and another scale of sharpness
     for (int i = 0; i < N; i++) a[i + 1] = (float)v[i];
   }
   void get(const float *a) {
     if (!(a[0] >= 1)) return;
     for (int i = 0; i < N; i++) v[i] = std::max(0, std::min((int)item(i).is.size() - 1, (int)a[i + 1]));
+    if (a[0] < 2) {
+      if (v[MSAA] == 2) v[MSAA] = TEMPORAL;  // that was how the game came
+      v[SHARP] = std::min(2, v[SHARP] + 1);
+    }
   }
 };
 static Gfx gfx;
