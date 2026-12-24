@@ -34,13 +34,15 @@
 #ifndef _WIN32
 #error "Use the Windows x64 compiler for this edition."
 #endif
-#define GAME_VERSION "1.01"
+#define GAME_VERSION "1.02"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <shlobj.h>
+#include <d3d11.h>
+#include <dxgi1_6.h>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -48,6 +50,8 @@
 #include <filesystem>
 #include <cstdio>
 #include "gridlock_gl.hpp"
+#include "gridlock_clock.hpp"
+#include "gridlock_helpers.hpp"
 #include "gridlock_paint.hpp"
 #include "gridlock_radio.hpp"
 #include "gridlock_speech.hpp"
@@ -82,6 +86,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "gridlock_math.hpp"
 
 // ============================================================================
 //  1. CORE MATH
@@ -863,7 +868,7 @@ float ns(vec2 p){return texture(uNoise,p).r;}
 
 float shadowTap(vec3 t,float c,mat2 R){
   const vec2 K[8]=vec2[8](vec2(-.32,-.94),vec2(.52,-.68),vec2(.96,-.1),vec2(.46,.52),vec2(-.15,.95),vec2(-.72,.45),vec2(-.85,-.32),vec2(.08,-.12));
-  float r=0.; const float px=1./2048.; for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+R*K[i]*px,c,t.z)); return r/8.;
+  float r=0.; float px=1./float(textureSize(uShadow,0).x); for(int i=0;i<8;i++) r+=texture(uShadow,vec4(t.xy+R*K[i]*px,c,t.z)); return r/8.;
 }
 float shadowAt(vec3 p,vec3 n){                     // four cascades, each fading into the next near its edge
   float an=h21(gl_FragCoord.xy)*6.283,r=1.,k=1.,cl=cloudSun(p); mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));
@@ -1410,9 +1415,9 @@ in vec2 q; out vec4 o; uniform sampler2D uTex,uZ; uniform float uRate; void main
   float want=exp2(clamp((log2(mix(.185,.074,uNight))-s/w)*mix(.42,.30,uNight),-.55,mix(.55,.70,uNight))); if(!(want>.05&&want<20.)) want=1.; float m=s/w; if(!(abs(m)<50.)) m=0.; o=vec4(want,m,0.,clamp(uRate,0.,1.)); }
 )GLSL";
 static const char *FS_AO = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP;
+in vec2 q; out vec4 o; uniform sampler2D uZ; uniform mat4 uP; uniform float uOff;
 vec3 pos(vec2 u){ u=floor(u*uRes); float z=texture(uZ,(u+.5)/uRes).r; u=(u+.25)/uRes; return vec3((u*2.-1.)*z/vec2(uP[0][0],uP[1][1]),-z); }      // rebuilt where the depth was taken, else flat ground shades itself in bands
-void main(){ vec3 p=pos(q); if(-p.z>120.){ o=vec4(1); return; } vec2 e=1./uRes; vec3 a=pos(q+vec2(e.x,0))-p,b=p-pos(q-vec2(e.x,0)),c=pos(q+vec2(0,e.y))-p,d=p-pos(q-vec2(0,e.y)); vec3 dx=abs(a.z)<abs(b.z)?a:b,dy=abs(c.z)<abs(d.z)?c:d; vec3 n=normalize(cross(dx,dy));
+void main(){ vec3 p=pos(q); if(-p.z>120.){ o=vec4(1); return; } if(uOff>.5){ o=vec4(1.,-p.z/120.,0.,1.); return; } vec2 e=1./uRes; vec3 a=pos(q+vec2(e.x,0))-p,b=p-pos(q-vec2(e.x,0)),c=pos(q+vec2(0,e.y))-p,d=p-pos(q-vec2(0,e.y)); vec3 dx=abs(a.z)<abs(b.z)?a:b,dy=abs(c.z)<abs(d.z)?c:d; vec3 n=normalize(cross(dx,dy));
   float R=.80, occ=0.; vec2 g=mod(gl_FragCoord.xy,4.); float ph=(g.x+g.y*4.)*.3927+mod(g.x*7.+g.y*3.,5.); float sr=min(R*uP[1][1]*.5/max(-p.z,.3),.16);
   for(int i=0;i<12;i++){ float t=(float(i)+.5)/12.; float an=ph+float(i)*2.39996; vec2 u=q+vec2(cos(an)*uRes.y/uRes.x,sin(an))*sr*sqrt(t); vec3 v=pos(u)-p; float l=length(v); occ+=max(dot(n,v)/(l+1e-4)-.09,0.)*smoothstep(R*1.6,R*.2,l); }
   float ao=clamp(1.-occ/12.*2.2,0.,1.); o=vec4(mix(ao,1.,smoothstep(50.,110.,-p.z)),-p.z/120.,0.,1.); }
@@ -1429,7 +1434,7 @@ static const char *FS_UP = R"GLSL(
 in vec2 q; out vec4 o; uniform sampler2D uTex; void main(){ vec2 e=1./vec2(textureSize(uTex,0)); vec3 c=texture(uTex,q).rgb*4.; c+=(texture(uTex,q+vec2(e.x,0)).rgb+texture(uTex,q-vec2(e.x,0)).rgb+texture(uTex,q+vec2(0,e.y)).rgb+texture(uTex,q-vec2(0,e.y)).rgb)*2.; c+=texture(uTex,q+e).rgb+texture(uTex,q-e).rgb+texture(uTex,q+vec2(e.x,-e.y)).rgb+texture(uTex,q+vec2(-e.x,e.y)).rgb; o=vec4(c/16.,1.); }
 )GLSL";
 static const char *FS_POST = R"GLSL(
-in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter,uGI; uniform sampler2DMS uDepth; uniform vec3 uSunS,uYs; uniform float uHeat,uLens,uGi,uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
+in vec2 q; out vec4 o; uniform sampler2D uTex,uBloom,uAO,uZ,uMeter,uGI; uniform sampler2DMS uDepth; uniform vec3 uSunS,uYs; uniform float uHdr,uGlare,uGrain,uBright,uHeat,uLens,uGi,uVhs,uDof,uFocus,uFade,uSat,uNear,uFar;
 float lin(vec2 u){ ivec2 sz=textureSize(uDepth); float z=texelFetch(uDepth,clamp(ivec2(u*vec2(sz)),ivec2(0),sz-1),0).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 vec3 scene(vec2 u){ vec3 c=textureLod(uTex,u,0.).rgb; return c*mix(1.,texture(uAO,u).r,.90-.55*smoothstep(.35,1.4,lum(c)*uExp)); }        // occlusion mostly dims ambient light
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
@@ -1443,13 +1448,15 @@ void main(){ vec2 u=q; float t=uTime;
   if(uGi>.001){ vec3 gi=texture(uGI,u).rgb; c+=gi*min(c/(lum(c)+.30/uExp),vec3(1.1))*uGi; }      // darker things throw less of it back
   if(uLens>.01){ vec2 e=(q-.5)*dot(q-.5,q-.5)*.0052*uLens; c.r=mix(c.r,scene(u+e).r,.85); c.b=mix(c.b,scene(u-e).b,.85); }
   if(uVhs>.01){ vec2 e=vec2(.0015*uVhs,0.); c.r=mix(c.r,scene(u+e).r,.8); c.b=mix(c.b,scene(u-e).b,.8); }
-  c+=texture(uBloom,u).rgb*.065*(1.+.7*uVhs)*mix(1.,1.5,uNight);
+  c+=texture(uBloom,u).rgb*uGlare*.065*(1.+.7*uVhs)*mix(1.,1.5,uNight);
   c+=min(uSunCol*vec3(.35,.34,.31),vec3(1.))*texture(uAO,u).g*.24*uSunS.z;
-  c=aces(c*uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs)); c=pow(c,vec3(1./2.2));
+  c*=uExp*texelFetch(uMeter,ivec2(0),0).r*(1.+.16*uVhs); vec3 past=vec3(0.);
+  if(uHdr>1.05){ vec3 d=max(c-.6,0.); d*=d/(d+.5); past=(uHdr-1.)*(1.-exp(-d*.42/(uHdr-1.))); }      // HDR: up to white as ever, and lamps, the sun and glints go on beyond it
+  c=aces(c); if(uHdr>1.05){ past=pow(c+past,vec3(1./2.2)); c=min(past,vec3(1.)); past-=c; } else c=pow(c,vec3(1./2.2));
   float l=dot(c,vec3(.299,.587,.114)); c=mix(vec3(l),c,uSat*mix(1.,.45+.55*smoothstep(.02,.32,l),uNight)); c=mix(c,c*c*(3.-2.*c),.24*(1.-.45*uNight)); c*=mix(mix(vec3(1.005,1.,.995),vec3(.97,1.,1.05),uNight),vec3(1.035,1.0,.945),smoothstep(.12,.80,l)); c+=vec3(.012,.008,.004)*(1.-l)*(1.-uNight);
-  vec2 vq=q-.5; c*=1.-dot(vq,vq)*(.50+.22*uVhs); 
+  if(abs(uBright-1.)>.001) c=pow(max(c,vec3(0.)),vec3(1./uBright)); c+=past; vec2 vq=q-.5; c*=1.-dot(vq,vq)*(.50+.22*uVhs); 
   if(uVhs>.01){ float ln=.5+.5*sin(q.y*uRes.y*PI*.5); c*=1.-.05*uVhs*ln; c=mix(c,c*vec3(1.03,1.,.95)+vec3(.012,.010,.022),uVhs); c+=(h21(gl_FragCoord.xy+floor(t*30.)*7.)-.5)*.045*uVhs; }
-  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*.012; o=vec4(c*uFade,1.); }
+  c+=(h21(gl_FragCoord.xy+fract(t)*91.)-.5)*uGrain; o=vec4(c*uFade,1.); }
 )GLSL";
 
 static const char *VS_UI = R"GLSL(
@@ -1558,7 +1565,7 @@ struct Cull {
 // What tall walls hide: a small picture of 1 / distance, drawn on the CPU from the big walls nearest the camera. Whatever lies wholly behind it is never sent
 // to the GPU.
 struct Veil {
-  static const int VW = 320, VH = 192, BK = 8;
+  static const int VW = 320, VH = 192, BK = 8, BAND = 6;  // BAND: strips that can be drawn at the same time
   std::vector<float> z, lo;
   mat4 M;  // z: per pixel; lo: smallest value of each 8 x 8 block
   void begin(const mat4 &vp) {
@@ -1574,7 +1581,7 @@ struct Veil {
     float i = 1 / c.w;
     return {(c.x * i * .5f + .5f) * VW, (c.y * i * .5f + .5f) * VH, i};
   }
-  void wall(const vec3 *p) {
+  void wall(const vec3 *p, int lo_, int hi_) {  // only its rows lo_ .. hi_ - 1
     vec4 a[3] = {clip(p[0]), clip(p[1]), clip(p[2])};
     vec3 q[4];
     int n = 0;
@@ -1597,7 +1604,7 @@ struct Veil {
       }
       float gx = ((B.z - A.z) * (C.y - A.y) - (C.z - A.z) * (B.y - A.y)) / ar, gy = ((C.z - A.z) * (B.x - A.x) - (B.z - A.z) * (C.x - A.x)) / ar,
             z0 = A.z - gx * A.x - gy * A.y - .5f * (fabsf(gx) + fabsf(gy));
-      int y0 = std::max(0, (int)std::min({A.y, B.y, C.y})), y1 = std::min(VH - 1, (int)std::max({A.y, B.y, C.y}));
+      int y0 = std::max(lo_, (int)std::min({A.y, B.y, C.y})), y1 = std::min(hi_ - 1, (int)std::max({A.y, B.y, C.y}));
       const vec3 *e[4] = {&A, &B, &C, &A};
       for (int y = y0; y <= y1; y++) {
         float cy = y + .5f, l = 0, r = VW;
@@ -1611,12 +1618,19 @@ struct Veil {
             r = -1;
         }
         float *o = &z[y * VW], v = z0 + gy * cy + gx * .5f;
-        for (int x = std::max(0, (int)ceilf(l - .5f)), xe = std::min(VW - 1, (int)floorf(r - .5f)); x <= xe; x++) o[x] = std::max(o[x], v + gx * x);
+        int x = std::max(0, (int)ceilf(l - .5f));
+        const int xe = std::min(VW - 1, (int)floorf(r - .5f));
+        const __m128 g4 = _mm_set1_ps(gx), v4 = _mm_set1_ps(v);
+        for (; x + 3 <= xe; x += 4) {
+          const __m128 at = _mm_cvtepi32_ps(_mm_add_epi32(_mm_set1_epi32(x), _mm_setr_epi32(0, 1, 2, 3)));
+          _mm_storeu_ps(o + x, _mm_max_ps(_mm_loadu_ps(o + x), _mm_add_ps(v4, _mm_mul_ps(g4, at))));
+        }
+        for (; x <= xe; x++) o[x] = std::max(o[x], v + gx * x);
       }
     }
   }
-  void finish() {
-    for (int b = 0; b < VH / BK; b++)
+  void finish(int lo_, int hi_) {
+    for (int b = lo_ / BK; b < hi_ / BK; b++)
       for (int a = 0; a < VW / BK; a++) {
         float m = 1e9f;
         for (int y = 0; y < BK; y++)
@@ -1837,6 +1851,15 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
     if ((famOf(a.m[0]) == FM_WALL || a.m[0] == M_ROOF) && len(cross(b.p - a.p, c.p - a.p)) > 20)
       for (vec3 p : {a.p, b.p, c.p}) o.wall.push_back(p);
   }
+  {  // the biggest first, so that whoever looks for the ones that count can stop early
+    std::vector<std::pair<float, uint32_t>> by;
+    for (size_t i = 0; i < o.wall.size(); i += 3) by.push_back({-len(cross(o.wall[i + 1] - o.wall[i], o.wall[i + 2] - o.wall[i])), (uint32_t)i});
+    std::sort(by.begin(), by.end());
+    std::vector<vec3> w;
+    w.reserve(o.wall.size());
+    for (auto &q : by) w.insert(w.end(), &o.wall[q.second], &o.wall[q.second] + 3);
+    o.wall.swap(w);
+  }
   if (!lod || nt < 60) return o;
   auto lev = partLevels(m);
   const std::vector<uint32_t> full = o.i;
@@ -1877,57 +1900,88 @@ static Cooked cook(const Mesh &m, float grain, bool lod = true) {
   }
   return o;
 }
-// The short form of cook() for the mesh of all that moves, which is made anew for every picture: one part per family, a single level, one box around
-// everything, and the memory is kept.
-static void brew(const Mesh &m, Cooked &o) {
+// The short form of cook() for the mesh of all that moves, which is made anew for every picture from one or more pieces: one part per family, a single level, one
+// box around everything, and the memory is kept.
+static void brew(const std::vector<const Mesh *> &ms, Cooked &o) {
   static const std::array<uint8_t, 256> FAM = [] {
     std::array<uint8_t, 256> t;
     for (int i = 0; i < 256; i++) t[i] = famOf((uint8_t)i);
     return t;
   }();
-  const size_t nv = m.v.size(), nt = m.i.size() / 3;
+  struct Part {
+    const Mesh *m;
+    size_t v0, v1, t0, t1;  // which of its corners and triangles
+    uint32_t base;          // where its mesh begins among all corners
+    vec3 lo, hi;
+    uint32_t n[FM_N], at[FM_N];
+  };
+  static std::vector<Part> part;
+  part.clear();
+  size_t nv = 0, ni = 0;
+  for (const Mesh *m : ms) {
+    const size_t v = m->v.size(), t = m->i.size() / 3, k = std::max<size_t>(1, std::max(v / 6000, t / 6000));
+    if (v && t)
+      for (size_t i = 0; i < k; i++) part.push_back({m, v * i / k, v * (i + 1) / k, t * i / k, t * (i + 1) / k, (uint32_t)nv, {}, {}, {}, {}});
+    if (v && t) nv += v, ni += t * 3;
+  }
   o.v.resize(nv);
-  o.i.resize(nt * 3);
+  o.i.resize(ni);
   o.ch.clear();
-  float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-  for (size_t k = 0; k < nv; k++) {
-    const Vtx &a = m.v[k];
-    GVtx &g = o.v[k];
+  helpers.each((int)part.size(), [&](int k) {
+    Part &p = part[k];
+    vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    GVtx *g = o.v.data() + p.base + p.v0;
     auto q = [](float f) { return (uint32_t)((int)(clampf(f, -1, 1) * 511 + 512.5f) - 512) & 1023; };
-    g.p = a.p;
-    g.n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
-    g.uv = a.uv;
-    memcpy(g.c, a.c, 4);
-    memcpy(g.m, a.m, 4);
-    const float p[3] = {a.p.x, a.p.y, a.p.z};
-    for (int j = 0; j < 3; j++) {
-      lo[j] = std::min(lo[j], p[j]);
-      hi[j] = std::max(hi[j], p[j]);
+    for (size_t i = p.v0; i < p.v1; i++, g++) {
+      const Vtx &a = p.m->v[i];
+      g->p = a.p;
+      g->n = q(a.n.x) | q(a.n.y) << 10 | q(a.n.z) << 20;
+      g->uv = a.uv;
+      memcpy(g->c, a.c, 4);
+      memcpy(g->m, a.m, 4);
+      lo = {std::min(lo.x, a.p.x), std::min(lo.y, a.p.y), std::min(lo.z, a.p.z)};
+      hi = {std::max(hi.x, a.p.x), std::max(hi.y, a.p.y), std::max(hi.z, a.p.z)};
     }
+    p.lo = lo;
+    p.hi = hi;
+    uint32_t n[FM_N] = {};
+    for (size_t t = p.t0; t < p.t1; t++) n[FAM[p.m->v[p.m->i[t * 3]].m[0]]] += 3;
+    memcpy(p.n, n, sizeof n);
+  });
+  o.lo = {1e9f, 1e9f, 1e9f};
+  o.hi = {-1e9f, -1e9f, -1e9f};
+  for (const Part &p : part) {
+    o.lo = {std::min(o.lo.x, p.lo.x), std::min(o.lo.y, p.lo.y), std::min(o.lo.z, p.lo.z)};
+    o.hi = {std::max(o.hi.x, p.hi.x), std::max(o.hi.y, p.hi.y), std::max(o.hi.z, p.hi.z)};
   }
-  uint32_t n[FM_N] = {}, at[FM_N] = {};
-  for (size_t t = 0; t < nt; t++) n[FAM[m.v[m.i[t * 3]].m[0]]] += 3;
-  for (int f = 1; f < FM_N; f++) at[f] = at[f - 1] + n[f - 1];
-  o.lo = {lo[0], lo[1], lo[2]};
-  o.hi = {hi[0], hi[1], hi[2]};
-  for (int f = 0; f < FM_N; f++)
-    if (n[f]) {
-      Chunk c{};
-      c.c = (o.lo + o.hi) * .5f;
-      c.h = (o.hi - o.lo) * .5f;
-      c.fam = (Fam)f;
-      for (int l = 0; l < LODS; l++) {
-        c.first[l] = at[f];
-        c.n[l] = n[f];
-      }
-      o.ch.push_back(c);
+  uint32_t at = 0;
+  for (int f = 0; f < FM_N; f++) {
+    const uint32_t first = at;
+    for (Part &p : part) p.at[f] = at, at += p.n[f];
+    if (at == first) continue;
+    Chunk c{};
+    c.c = (o.lo + o.hi) * .5f;
+    c.h = (o.hi - o.lo) * .5f;
+    c.fam = (Fam)f;
+    for (int l = 0; l < LODS; l++) {
+      c.first[l] = first;
+      c.n[l] = at - first;
     }
-  for (size_t t = 0; t < nt; t++) {
-    const uint32_t *w = &m.i[t * 3];
-    uint32_t &k = at[FAM[m.v[w[0]].m[0]]];
-    memcpy(&o.i[k], w, 12);
-    k += 3;
+    o.ch.push_back(c);
   }
+  helpers.each((int)part.size(), [&](int k) {
+    const Part &p = part[k];
+    uint32_t to[FM_N];
+    memcpy(to, p.at, sizeof to);
+    for (size_t t = p.t0; t < p.t1; t++) {
+      const uint32_t *w = &p.m->i[t * 3];
+      uint32_t &x = to[FAM[p.m->v[w[0]].m[0]]];
+      o.i[x] = w[0] + p.base;
+      o.i[x + 1] = w[1] + p.base;
+      o.i[x + 2] = w[2] + p.base;
+      x += 3;
+    }
+  });
 }
 struct InstV {
   float m[12];
@@ -1973,10 +2027,13 @@ struct GpuMesh {
   }
   void upload(const Mesh &m, bool dyn = false) {
     if (!dyn) return commit(cook(m, 0));
+    upload(std::vector<const Mesh *>{&m});
+  }  // small things that move or repeat; tiles are cooked with a grain
+  void upload(const std::vector<const Mesh *> &m) {
     static Cooked o;
     brew(m, o);
     commit(o, true);
-  }  // small things that move or repeat; tiles are cooked with a grain
+  }
   void free() {
     if (vb) {
       glDeleteVertexArrays(1, &vao);
@@ -2259,7 +2316,7 @@ struct FrameU {
 };  // the shaders' Frame block, std140
 
 #include "gridlock_optics.hpp"
-static bool gLens = true;  // the blur of fast movement, flares and streaks of light, reflections of the real surroundings: what a camera adds
+#include "gridlock_graphics.hpp"
 struct RoomLight {  // the shop that is lit from within just now, see roomLight() in the scene shader
   static const int MAX = 28;
   const void *q = nullptr;
@@ -2271,9 +2328,10 @@ struct RoomLight {  // the shop that is lit from within just now, see roomLight(
 };
 struct Renderer {
   RoomLight room;
-  static const int SM = 2048, CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
+  int SM = 2048;
+  static const int CASC = 4, GRID = 96, LMAX = 480, DMAX = 80;
   static constexpr float CELL = 7;  // shadow map size and cascades, light grid cells and their size in metres, lights and bent vehicles per frame
-  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, snowP, linz, ssr, ssrMix, air, copy, meter, ao, blur, down, up, post, ui, glow_, flare, velP, motion, gi, giBlur;
+  Prog scene[FM_N], low[FM_N], depth, depthCut, sky, part, rainP, snowP, linz, ssr, ssrMix, air, copy, meter, ao, blur, down, up, post, last, ui, glow_, flare, velP, motion, gi, giBlur;
   GpuMesh dyn;
   std::vector<const GpuMesh *> statics, glassy;
   struct Fade {
@@ -2289,7 +2347,10 @@ struct Renderer {
   int W = 0, H = 0;
   GLuint msFb = 0, msCol = 0, msDep = 0;
   static const int BL = 5;
-  Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL], velT, moT, giT, giB;
+  Target hdr, refl, zT, ssrT, aoT, aoB, airT, eyeT, bloom[BL], velT, moT, giT, giB, flat_;
+  int msN = 4;         // samples of a pixel
+  float hdrK = 0;      // how much brighter than white the picture may be; 0: SDR
+  bool fixed_ = false;  // the player has chosen the resolution
   // Halos round lamps that shine towards the camera. col as in light(); size: metres; d, tight: the way the lamp points and how narrow its beam is; streak:
   // the line that a bright lamp draws across a lens.
   struct Glow {
@@ -2314,7 +2375,7 @@ struct Renderer {
   };
   std::vector<Mover> movers;
   void mover(vec3 p, float r, vec3 v) {
-    if (gLens && len(p - glowEye) < 90) movers.push_back({p, v, r});
+    if (gfx.on(Gfx::BLUR) && len(p - glowEye) < 90) movers.push_back({p, v, r});
   }
   GLuint glowVao = 0, glowVb = 0;
   mat4 oldVP;
@@ -2411,6 +2472,80 @@ struct Renderer {
     bulbs.clear();
   }  // farther away lampGlow in the shaders takes over
 
+  void shadowMaps() {
+    if (smTex) {
+      glDeleteTextures(1, &smTex);
+      glDeleteTextures(1, &keepTex);
+      glDeleteFramebuffers(CASC, smFb);
+      glDeleteFramebuffers(2, keepFb);
+      for (Casc &c : cs) c = Casc();
+    }
+    SM = gfx.shadow();
+    auto depthArray = [&](GLuint &t, GLuint *fb, int n, bool cmp) {
+      glGenTextures(1, &t);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F, SM, SM, n, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+      GLenum f = cmp ? GL_LINEAR : GL_NEAREST;
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      if (cmp) {
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+      }
+      glGenFramebuffers(n, fb);
+      for (int i = 0; i < n; i++) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fb[i]);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, t, 0, i);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+      }
+    };
+    depthArray(smTex, smFb, CASC, true);
+    depthArray(keepTex, keepFb, 2, false);
+  }
+  // Settings that need something made again. At the start of a picture.
+  int filterIs = -1;
+  GLuint filterAtlas = 0;
+  void tune() {
+    glGetIntegerv(GL_MAX_SAMPLES, &gfx.most);
+    for (GLenum q : {GL_MAX_COLOR_TEXTURE_SAMPLES, GL_MAX_DEPTH_TEXTURE_SAMPLES}) {
+      GLint n = 4;
+      glGetIntegerv(q, &n);
+      gfx.most = std::min(gfx.most, n);
+    }
+    gfx.most = std::max(1, std::min(8, gfx.most));
+  }
+  void quality() {
+    if (SM != gfx.shadow()) shadowMaps();
+    if (filterIs != gfx.v[Gfx::FILTER] || filterAtlas != atlas) {
+      static const float F[] = {2, 4, 0, 16};  // 0: each as it was made for
+      const float f = F[filterIs = gfx.v[Gfx::FILTER]];
+      filterAtlas = atlas;
+      struct {
+        GLenum t;
+        GLuint id;
+        float own;
+      } all[] = {{GL_TEXTURE_2D, noise, 8}, {GL_TEXTURE_2D, wear, 8}, {GL_TEXTURE_2D, wave, 8}, {GL_TEXTURE_2D, words, 8}, {GL_TEXTURE_2D_ARRAY, leaf, 4}, {GL_TEXTURE_2D_ARRAY, atlas, 16}};
+      glActiveTexture(GL_TEXTURE0 + TU_A);
+      for (auto &q : all)
+        if (q.id) {
+          glBindTexture(q.t, q.id);
+          glTexParameterf(q.t, GL_TEXTURE_MAX_ANISOTROPY_EXT, f > 0 ? f : q.own);
+          glBindTexture(q.t, 0);
+        }
+    }
+  }
+  // Which of a pixel's samples make up a share k of it; a larger share holds the samples of every smaller one.
+  GLbitfield share_(float k) const {
+    static const int four[] = {0, 3, 1, 2}, eight[] = {0, 5, 3, 6, 1, 4, 7, 2};
+    GLbitfield b = 0;
+    for (int i = 0; i < (int)(k * msN + .5f) && i < msN; i++) b |= 1u << (msN > 4 ? eight[i] : msN > 2 ? four[i] : i);
+    return b;
+  }
+
   void init(const std::function<void(float)> &show) {  // show: told now and then how far it has come, 0 .. 1 of the whole start
     static const char *fam[FM_N] = {"P_BASE", "P_GROUND", "P_WALL", "P_RICH", "P_CUT", "P_PANE"};
     for (int f = 0; f < FM_N; f++) {
@@ -2436,38 +2571,17 @@ struct Renderer {
     down = makeProg("down", VS_FULL, FS_DOWN);
     up = makeProg("up", VS_FULL, FS_UP);
     post = makeProg("post", VS_FULL, FS_POST);
+    last = makeProg("last look", VS_FULL, FS_LAST);
     opticsInit();
     ui = makeProg("ui", VS_UI, FS_UI, "", false, false);
+    tune();
     glGenVertexArrays(1, &emptyVao);
     makeWear();
     makeWaves();
     makeLeaves();
     glGenBuffers(1, &ubo);
     glGenBuffers(1, &ivb);
-    auto depthArray = [&](GLuint &t, GLuint *fb, int n, bool cmp) {
-      glGenTextures(1, &t);
-      glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-      glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT32F, SM, SM, n, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-      GLenum f = cmp ? GL_LINEAR : GL_NEAREST;
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-      if (cmp) {
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-      }
-      glGenFramebuffers(n, fb);
-      for (int i = 0; i < n; i++) {
-        glBindFramebuffer(GL_FRAMEBUFFER, fb[i]);
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, t, 0, i);
-        glDrawBuffer(GL_NONE);
-        glReadBuffer(GL_NONE);
-        glClear(GL_DEPTH_BUFFER_BIT);
-      }
-    };
-    depthArray(smTex, smFb, CASC, true);
-    depthArray(keepTex, keepFb, 2, false);
+    shadowMaps();
     roofTex = makeTex(512, 512, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr, false);
     glGenFramebuffers(1, &roofFb);
     glBindFramebuffer(GL_FRAMEBUFFER, roofFb);
@@ -2842,26 +2956,35 @@ struct Renderer {
     }
     t = Target();
   }
+  int msWant = 0;
   void resize(int w, int h) {
-    if (w == W && h == H) return;
+    if (w == W && h == H && msWant == gfx.samples()) return;
     W = w;
     H = h;
+    msWant = msN = gfx.samples();
     if (msFb) {
       glDeleteFramebuffers(1, &msFb);
       glDeleteRenderbuffers(1, &msCol);
       glDeleteTextures(1, &msDep);
     }
-    glGenFramebuffers(1, &msFb);
-    glBindFramebuffer(GL_FRAMEBUFFER, msFb);
-    glGenRenderbuffers(1, &msCol);
-    glBindRenderbuffer(GL_RENDERBUFFER, msCol);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA16F, w, h);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
-    glGenTextures(1, &msDep);
-    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
-                           0);  // a texture, so the post passes can read depth without a resolve
+    for (;;) {
+      glGenFramebuffers(1, &msFb);
+      glBindFramebuffer(GL_FRAMEBUFFER, msFb);
+      glGenRenderbuffers(1, &msCol);
+      glBindRenderbuffer(GL_RENDERBUFFER, msCol);
+      glRenderbufferStorageMultisample(GL_RENDERBUFFER, msN, GL_RGBA16F, w, h);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msCol);
+      glGenTextures(1, &msDep);
+      glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msDep);
+      glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, msN, GL_DEPTH_COMPONENT32F, w, h, GL_TRUE);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D_MULTISAMPLE, msDep,
+                             0);  // a texture, so the post passes can read depth without a resolve
+      if (msN >= 4 || glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) break;
+      glDeleteFramebuffers(1, &msFb);  // a graphics card that has no such number of samples
+      glDeleteRenderbuffers(1, &msCol);
+      glDeleteTextures(1, &msDep);
+      msN *= 2;
+    }
     for (Target *t : {&hdr, &refl, &zT, &ssrT, &aoT, &aoB, &airT, &velT, &moT, &giT, &giB}) freeTarget(*t);
     for (auto &b : bloom) freeTarget(b);
     int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
@@ -3086,10 +3209,10 @@ struct Renderer {
     GLuint vao;
     uint32_t first, n;
   };
-  std::vector<Run> runs[FM_N];
+  typedef std::array<std::vector<Run>, FM_N> Runs;
   // Collects the index ranges of whatever a view can see, one list per family, neighbours joined. Detail finer than fine metres, or than small times its
   // distance from eye, is left out.
-  void see(const Cull &cu, const std::vector<const GpuMesh *> &src, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr) {
+  static void see(Runs &runs, const Cull &cu, const std::vector<const GpuMesh *> &src, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr) {
     for (auto &r : runs) r.clear();
     auto gap = [&](vec3 c, vec3 h) {
       vec3 d{std::max(0.f, fabsf(c.x - eye.x) - h.x), std::max(0.f, fabsf(c.y - eye.y) - h.y), std::max(0.f, fabsf(c.z - eye.z) - h.z)};
@@ -3129,7 +3252,7 @@ struct Renderer {
     glVertexAttrib4f(8, 1, 1, 1, 0);
     glVertexAttrib1f(9, 0);
   }  // identity placement for meshes that are not instances
-  void play(int f) const {
+  static void play(const Runs &runs, int f) {
     GLuint v = 0;
     still();
     for (auto &r : runs[f]) {
@@ -3140,6 +3263,10 @@ struct Renderer {
   struct Batch {
     const GpuMesh *m;
     int at, n, lod;
+  };
+  struct Picked {
+    std::vector<Batch> b;
+    std::vector<InstV> v;
   };
   std::vector<InstV> iv;
   std::vector<vec4> sph;
@@ -3155,24 +3282,47 @@ struct Renderer {
     }
   }
   Veil veil;
+  std::vector<Picked> picked;
+  std::vector<std::vector<Batch> *> into;
+  // The veil only needs the camera and the still things around it, so a helper makes it while the rest of the picture is put together.
+  Aside ahead;
+  vec3 foreEye{1e9f, 0, 0}, foreAt;
+  float foreFov = 0;
+  void foresee(const View &v) {
+    ahead.done();
+    foreEye = v.eye;
+    foreAt = v.at;
+    foreFov = v.fov;
+    ahead.start(1, [this, v](int) {
+      const mat4 VP = lens(v);
+      hang(Cull(VP, true), VP, v.eye);
+    });
+  }
+  mat4 lens(const View &v) const {
+    const vec3 fwd = norm(v.at - v.eye);
+    return mPersp(v.fov, (float)W / H, nearZ, farZ) * mLook(v.eye, v.at, v.roll != 0 ? qrot(qaxis(fwd, v.roll), v.up) : v.up);
+  }
   std::vector<vec4> air_;                                // what FS_AIR needs: the lights in view that show in the air
   void hang(const Cull &cu, const mat4 &vp, vec3 eye) {  // draws the veil from the walls that fill most of the view
     struct Q {
       float k;
       const vec3 *p;
     };
-    static std::vector<Q> w;
+    static thread_local std::vector<Q> w;
     w.clear();
     veil.begin(vp);
     for (const GpuMesh *m : statics) {
       if (m->wall.empty() || cu.out(m->c, m->h)) continue;
+      const float gap = len(vec3{std::max(0.f, fabsf(m->c.x - eye.x) - m->h.x), std::max(0.f, fabsf(m->c.y - eye.y) - m->h.y), std::max(0.f, fabsf(m->c.z - eye.z) - m->h.z)});
       for (size_t i = 0; i < m->wall.size(); i += 3) {
         const vec3 *p = &m->wall[i];
         vec3 n = cross(p[1] - p[0], p[2] - p[0]), e = eye - p[0];
+        const float size = len(n), least = std::max(4.f, gap - .5f * sqrtf(size));
+        if (size < .0029f * least * least) break;  // not even at the nearest point of its mesh would this one count, and the rest are smaller
         float f = dot(n, e);
         if (f <= 0) continue;
         vec3 c = (p[0] + p[1] + p[2]) / 3;
-        float d = std::max(4.f, len(c - eye) - .5f * sqrtf(len(n))), k = len(n) / (d * d);
+        float d = std::max(4.f, len(c - eye) - .5f * sqrtf(size)), k = size / (d * d);
         if (k > .003f) w.push_back({k, p});
       }
     }
@@ -3180,14 +3330,24 @@ struct Renderer {
       std::nth_element(w.begin(), w.begin() + 400, w.end(), [](const Q &a, const Q &b) { return a.k > b.k; });
       w.resize(400);
     }
-    for (auto &q : w) veil.wall(q.p);
-    veil.finish();
+    const std::vector<Q> &walls = w;
+    helpers.each(Veil::BAND, [&](int k) {
+      const int a = Veil::VH * k / Veil::BAND, b = Veil::VH * (k + 1) / Veil::BAND;
+      for (auto &q : walls) veil.wall(q.p, a, b);
+      veil.finish(a, b);
+    });
   }
   // Instances inside a view, grouped by mesh and detail. small and fine as in see(); whole things below these sizes go as well.
-  std::vector<Batch> pick(const Cull &cu, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr, int only = -1, const vec4 *skip = nullptr) {
-    std::vector<Batch> o;
-    static std::vector<InstV> by[LODS];
-    for (size_t i = 0; i < insts.size();) {
+  void pick(Picked &to, int part, int parts, const Cull &cu, vec3 eye, float small, float fine = 0, float maxD = 1e9f, const Veil *veil = nullptr, int only = -1, const vec4 *skip = nullptr) const {
+    std::vector<Batch> &o = to.b;
+    std::vector<InstV> &iv = to.v;
+    static thread_local std::vector<InstV> by[LODS];
+    auto start = [&](int k) {  // a part begins where another mesh does
+      size_t i = insts.size() * k / parts;
+      while (i > 0 && i < insts.size() && insts[i].m == insts[i - 1].m) i++;
+      return i;
+    };
+    for (size_t i = start(part), end = start(part + 1); i < end;) {
       const GpuMesh *m = insts[i].m;
       for (; i < insts.size() && insts[i].m == m; i++) {
         if (only >= 0 && insts[i].thin != only) continue;
@@ -3214,7 +3374,6 @@ struct Renderer {
           by[l].clear();
         }
     }
-    return o;
   }
   void play(const std::vector<Batch> &b, int f) const {
     for (auto &q : b) q.m->instances(ivb, (size_t)q.at * sizeof(InstV), q.n, f, q.lod);
@@ -3230,7 +3389,7 @@ struct Renderer {
     int ver = -1, age = 0;
   };
   Casc cs[CASC];
-  static mat4 sunView(vec3 ctr, vec3 sn, float r) {  // orthographic, snapped to whole texels so that edges hold still while the camera moves
+  mat4 sunView(vec3 ctr, vec3 sn, float r) const {  // orthographic, snapped to whole texels so that edges hold still while the camera moves
     const float D = r > 300 ? 2200.f : 420.f;
     mat4 L = mLook(ctr + sn * D, ctr, {0, 1, 0});
     float tx = 2 * r / SM;
@@ -3239,13 +3398,16 @@ struct Renderer {
     L.m[13] -= fmodf(o.y, tx);
     return mOrtho(-r, r, -r, r, 1, D * 2 + 60) * L;
   }
-  void cast(const mat4 &vp, bool still_, const std::vector<Batch> *moving, float fine) {
+  // done: what this view sees of the still things, if that is known already.
+  void cast(const mat4 &vp, bool still_, const std::vector<Batch> *moving, float fine, const Runs *done = nullptr) {
     Cull cu(vp, false);
     static std::vector<const GpuMesh *> dy;
+    static Runs mine;
     dy = {&dyn};
     for (int k = 0; k < 2; k++) {
       if (k ? !moving : !still_) continue;
-      see(cu, k ? dy : statics, {0, 0, 0}, 0, k ? 0 : fine);
+      const Runs &runs = k || !done ? mine : *done;
+      if (&runs == &mine) see(mine, cu, k ? dy : statics, {0, 0, 0}, 0, k ? 0 : fine);
       for (int cut = 0; cut < 2; cut++) {
         Prog &p = cut ? depthCut : depth;
         p.use();
@@ -3254,7 +3416,7 @@ struct Renderer {
         for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_CUT})
           if ((f == FM_CUT) == (cut == 1)) {
             solidSides(f, false);
-            play(f);
+            play(runs, f);
             if (k) play(*moving, f);
           }
       }
@@ -3299,6 +3461,12 @@ struct Renderer {
   bool lite =
       false;  // the last resort for slow graphics: coarser meshes sooner, no mirrored scene, no beams of light, no reflections of the screen on dry ground
   void pace() {
+    if (fixed_) {
+      scale = 1;
+      lite = false;
+      calm = 0;
+      return;
+    }
     if (dozing) calm = 0;
     if (++calm < 12) return;
     float s = scale;
@@ -3325,6 +3493,7 @@ struct Renderer {
   }
 
   void render(const View &v, vec3 focus, GLuint outFb, int outW, int outH) {
+    quality();
     clockStart();
     mat4 P = mPersp(v.fov, (float)W / H, nearZ, farZ);
     vec3 fwd = norm(v.at - v.eye), upv = v.up;
@@ -3336,6 +3505,7 @@ struct Renderer {
     gridLights(v.eye);
     lights.clear();
     sortInsts();
+    PASS("lights, sorting");
     // which shadow maps need work: the sun moves in steps of a thirtieth of a degree, the big maps take turns
     static const float R[CASC] = {12, 48, 175, 760}, SNAP[CASC] = {0, 8, 24, 110};
     static const int WAIT[CASC] = {0, 0, 14, 45};
@@ -3371,28 +3541,39 @@ struct Renderer {
     fr.rainP = {fr.envA.x * smooth(.2f, .45f, v.vhs) * .9f, sat(gEnv.cover), sat(gEnv.snow), gEnv.flash > .004f ? gEnv.flash : 0.f};
     const float plane = mirrorPlane(v.eye, fwd);
     int rc[4];
-    const bool mirror = mirrorRect(VP, v.eye, rc) && !lite;
+    const bool mirror = mirrorRect(VP, v.eye, rc) && !lite && gfx.on(Gfx::REFLECT);
     mat4 M;
     M.m[5] = -1;
     M.m[13] = 2 * plane;
     mat4 RVP = P * Vm * M;
     vec3 rcam{v.eye.x, 2 * plane - v.eye.y, v.eye.z};
-    const float px = 2 * tanf(v.fov * .5f) / H * (lite ? 2.8f : 1.6f), crude = lite ? 6.f : 3.f;
-    auto TX = [crude](int c) { return R[c] / SM * crude; };
+    const float px = 2 * tanf(v.fov * .5f) / H * (lite ? 2.8f : 1.6f) * (gfx.v[Gfx::DETAIL] == 0 ? 1.9f : gfx.v[Gfx::DETAIL] == 1 ? 1.f : .5f), crude = lite ? 6.f : 3.f;
+    auto TX = [this, crude](int c) { return R[c] / SM * crude; };
     const Cull view(VP, true);
-    hang(view, VP, v.eye);
-    std::vector<Batch> inMain = pick(view, v.eye, px, 0, 1e9f, &veil, 0), inMirror, inSh[3], inThin[3];
+    if (len(v.eye - foreEye) + len(v.at - foreAt) > 0 || v.fov != foreFov) foresee(v);
+    std::vector<std::function<void()>> todo;  // every view picks what it needs by itself, so the helpers can share them out
+    auto want = [&](std::vector<Batch> &out, int parts, auto... how) {
+      for (int p = 0; p < parts; p++) {
+        const size_t k = todo.size();
+        if (picked.size() <= k) picked.resize(k + 1);
+        todo.push_back([this, k, p, parts, how...] { pick(picked[k], p, parts, how...); });
+        into.push_back(&out);
+      }
+    };
+    into.clear();
+    std::vector<Batch> inMain, inMirror, inSh[3], inThin[3];
+    want(inMain, 4, view, v.eye, px, 0.f, 1e9f, &veil, 0);
     bool any = false;
     for (auto &q : insts) any |= q.thin > 0;
     if (any)
-      for (int k = 0; k < 3; k++) inThin[k] = pick(view, v.eye, px, 0, 1e9f, nullptr, k + 1);
-    if (mirror) inMirror = pick(Cull(RVP, true), rcam, px * 3, 0, 130);
+      for (int k = 0; k < 3; k++) want(inThin[k], 1, view, v.eye, px, 0.f, 1e9f, nullptr, k + 1);
+    if (mirror) want(inMirror, 1, Cull(RVP, true), rcam, px * 3, 0.f, 130.f);
     if (lit)
-      for (int c = 0; c < 3; c++) inSh[c] = pick(Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
+      for (int c = 0; c < 3; c++) want(inSh[c], 1, Cull(fr.sh[c], false), v.eye, c ? .004f : 0.f, TX(c));
     // one side of the surroundings in every picture; after a jump all six
     std::vector<Batch> inCube[6];
     const vec3 cubeEye = focus + vec3{0, .75f, 0};
-    const bool cubeOn = !lite && gLens;
+    const bool cubeOn = !lite && gfx.v[Gfx::REFLECT] > 1;
     if (len(cubeEye - cubeP) > 25) cubeN = 0;
     const int cubeDo = !cubeOn ? 0 : cubeN == 0 ? 6 : 1;
     mat4 cubeM[6];
@@ -3400,8 +3581,41 @@ struct Renderer {
     for (int k = 0; k < cubeDo; k++) {
       const int f = (cubeAt + k) % 6;
       cubeM[k] = cubeView(f, cubeEye);
-      inCube[k] = pick(Cull(cubeM[k], true), cubeEye, .025f, 0, 90, nullptr, -1, &own);
+      want(inCube[k], 1, Cull(cubeM[k], true), cubeEye, .025f, 0.f, 90.f, nullptr, -1, &own);
     }
+    static std::vector<const GpuMesh *> all, around;
+    static const int SEE = 4;
+    static Runs seeMain, seePart[SEE], seeGlass, seeMirror, seeCube[6], seeSh[CASC];
+    static std::vector<const GpuMesh *> share[SEE];
+    all = statics;
+    all.push_back(&dyn);
+    for (auto &q : fades)
+      if (!q.rest) all.erase(std::find(all.begin(), all.end(), q.m));
+    around = all;
+    around.erase(std::remove(around.begin(), around.end(), (const GpuMesh *)&dyn), around.end());
+    const size_t picks = todo.size();
+    for (int k = 0; k < SEE; k++) {
+      share[k].assign(all.begin() + all.size() * k / SEE, all.begin() + all.size() * (k + 1) / SEE);
+      todo.push_back([&, k] { see(seePart[k], view, share[k], v.eye, px, 0, 1e9f, &veil); });
+    }
+    todo.push_back([&] { see(seeGlass, view, glassy, v.eye, px, 0, 1e9f, &veil); });
+    if (mirror) todo.push_back([&] { see(seeMirror, Cull(RVP, true), all, rcam, px * 3, 0, 260); });
+    for (int k = 0; k < cubeDo; k++) todo.push_back([&, k] { see(seeCube[k], Cull(cubeM[k], true), around, cubeEye, .022f, 0, 420); });
+    if (lit)
+      for (int c = 0; c < CASC; c++)
+        if (redo[c]) todo.push_back([&, c] { see(seeSh[c], Cull(fr.sh[c], false), statics, {0, 0, 0}, 0, TX(c)); });
+    ahead.done();
+    foreEye = {1e9f, 0, 0};  // good for one picture
+    helpers.each((int)todo.size(), [&](int k) {
+      if (k < (int)picks) picked[k].b.clear(), picked[k].v.clear();
+      todo[k]();
+    });
+    for (size_t k = 0; k < picks; k++) {
+      for (Batch &q : picked[k].b) q.at += (int)iv.size();
+      iv.insert(iv.end(), picked[k].v.begin(), picked[k].v.end());
+      into[k]->insert(into[k]->end(), picked[k].b.begin(), picked[k].b.end());
+    }
+    PASS("what is in view");
     glBindBuffer(GL_ARRAY_BUFFER, ivb);
     if (!iv.empty()) glBufferData(GL_ARRAY_BUFFER, iv.size() * sizeof(InstV), iv.data(), GL_STREAM_DRAW);
     tex(TU_DEF, GL_TEXTURE_2D, defTex);
@@ -3420,6 +3634,7 @@ struct Renderer {
     tex(TU_LIDX, GL_TEXTURE_2D, lIdx);
     tex(TU_REFL, GL_TEXTURE_2D, noise);
 
+    PASS("handing over");
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -3437,13 +3652,13 @@ struct Renderer {
           if (!redo[c]) continue;
           glBindFramebuffer(GL_FRAMEBUFFER, smFb[c]);
           glClear(GL_DEPTH_BUFFER_BIT);
-          cast(M_, true, c ? nullptr : &inSh[0], TX(c));
+          cast(M_, true, c ? nullptr : &inSh[0], TX(c), &seeSh[c]);
           continue;
         }
         if (redo[c]) {
           glBindFramebuffer(GL_FRAMEBUFFER, keepFb[c - 1]);
           glClear(GL_DEPTH_BUFFER_BIT);
-          cast(M_, true, nullptr, TX(c));
+          cast(M_, true, nullptr, TX(c), &seeSh[c]);
         }
         if (c == 2 && !redo[2] && (farTurn = !farTurn)) continue;  // what moves more than fifty metres away may do so every other picture
         glBindFramebuffer(GL_READ_FRAMEBUFFER, keepFb[c - 1]);
@@ -3464,6 +3679,7 @@ struct Renderer {
     glDisable(GL_DEPTH_CLAMP);
     tex(TU_SHADOW, GL_TEXTURE_2D_ARRAY, smTex);
     tex(TU_E, GL_TEXTURE_2D, roofTex);
+    PASS("shadows");
 
     if (!parts.empty()) {
       glBindBuffer(GL_ARRAY_BUFFER, partVb);
@@ -3498,7 +3714,7 @@ struct Renderer {
       if (l.n) glUniform4fv(p.u("uRb"), l.n * 2, b);
       glUniform1i(p.u("uRn"), l.n);
     };
-    auto opaque = [&](Prog *pr, const mat4 &vp, vec3 cam, float w, float h, const std::vector<Batch> &b) {
+    auto opaque = [&](Prog *pr, const mat4 &vp, vec3 cam, float w, float h, const Runs &runs, const std::vector<Batch> &b) {
       for (int f : {(int)FM_BASE, (int)FM_WALL, (int)FM_RICH, (int)FM_GROUND, (int)FM_CUT}) {
         if (f == FM_CUT) {
           glEnable(GL_BLEND);
@@ -3513,30 +3729,27 @@ struct Renderer {
         roomTo(p);
         if (pr == scene) glUniform4f(p.u("uCubeP"), cubeP.x, cubeP.y, cubeP.z, cubeOn && cubeN >= 6 ? .92f : 0.f);
         solidSides(f, pr == low && !cubing);
-        play(f);
+        play(runs, f);
         play(b, f);
       }
       glDisable(GL_CULL_FACE);
       glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
       glDisable(GL_BLEND);
     };
-    static std::vector<const GpuMesh *> all;
-    all = statics;
-    all.push_back(&dyn);
-    for (auto &q : fades)
-      if (!q.rest) all.erase(std::find(all.begin(), all.end(), q.m));
+    static Runs some_;  // for the few that are drawn thin
+    for (int f = 0; f < FM_N; f++) {
+      seeMain[f].clear();
+      for (Runs &q : seePart) seeMain[f].insert(seeMain[f].end(), q[f].begin(), q[f].end());
+    }
     if (cubeDo) {
       cubing = true;
       glBindFramebuffer(GL_FRAMEBUFFER, cubeFb);
       glViewport(0, 0, CUBE, CUBE);
-      std::vector<const GpuMesh *> around = all;
-      around.erase(std::remove(around.begin(), around.end(), (const GpuMesh *)&dyn), around.end());
       for (int k = 0; k < cubeDo; k++) {
         const int f = (cubeAt + k) % 6;
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, cubeTex, 0);
         glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
-        see(Cull(cubeM[k], true), around, cubeEye, .022f, 0, 420);
-        opaque(low, cubeM[k], cubeEye, CUBE, CUBE, inCube[k]);
+        opaque(low, cubeM[k], cubeEye, CUBE, CUBE, seeCube[k], inCube[k]);
         drawSky(cubeM[k], cubeEye, CUBE, CUBE);
       }
       cubing = false;
@@ -3547,6 +3760,7 @@ struct Renderer {
       glBindTexture(GL_TEXTURE_CUBE_MAP, cubeTex);
       glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
     }
+    PASS("surroundings");
     if (mirror) {  // mirrored scene for the puddles; only the part of the screen that shows them is worth drawing
       full(refl);
       glEnable(GL_SCISSOR_TEST);
@@ -3554,9 +3768,8 @@ struct Renderer {
       glClearColor(0, 0, 0, 0);
       glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
       glEnable(GL_CLIP_DISTANCE0);
-      see(Cull(RVP, true), all, rcam, px * 3, 0, 260);
       float w = (float)refl.w, h = (float)refl.h;
-      opaque(low, RVP, rcam, w, h, inMirror);
+      opaque(low, RVP, rcam, w, h, seeMirror, inMirror);
       glDisable(GL_CLIP_DISTANCE0);
       drawSky(RVP, rcam, w, h);
       glEnable(GL_BLEND);
@@ -3568,6 +3781,7 @@ struct Renderer {
       glDisable(GL_SCISSOR_TEST);
       tex(TU_REFL, GL_TEXTURE_2D, refl.tex);
     }
+    PASS("mirrored scene");
     // main view
     const float fw = (float)W, fh = (float)H;
     glBindFramebuffer(GL_FRAMEBUFFER, msFb);
@@ -3575,43 +3789,43 @@ struct Renderer {
     glClearColor(0, 0, 0, 0);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
     glEnable(GL_MULTISAMPLE);
-    see(view, all, v.eye, px, 0, 1e9f, &veil);
-    opaque(scene, VP, v.eye, fw, fh, inMain);
+    opaque(scene, VP, v.eye, fw, fh, seeMain, inMain);
+    PASS("scene");
     if (!fades.empty()) {
-      static const GLbitfield some[] = {0, 1, 9, 11, 15};
       glEnable(GL_SAMPLE_MASK);
       for (auto &q : fades) {
-        const GLbitfield b = some[(int)(q.k * 4 + .5f)];
-        glSampleMaski(0, q.rest ? 15 & ~b : b);
-        see(view, {q.m}, v.eye, px, 0, 1e9f, &veil);
-        opaque(scene, VP, v.eye, fw, fh, {});
+        const GLbitfield b = q.rest ? share_(1) & ~share_(q.k) : share_(q.k);
+        if (!b) continue;
+        glSampleMaski(0, b);
+        see(some_, view, {q.m}, v.eye, px, 0, 1e9f, &veil);
+        opaque(scene, VP, v.eye, fw, fh, some_, {});
       }
       glDisable(GL_SAMPLE_MASK);
     }
     auto thinly = [&](const std::function<void(const std::vector<Batch> &)> &draw) {
-      static const GLbitfield some[] = {11, 9, 1};
       if (!any) return;
       glEnable(GL_SAMPLE_MASK);
       for (int k = 0; k < 3; k++)
-        if (!inThin[k].empty()) {
-          glSampleMaski(0, some[k]);
+        if (const GLbitfield b = share_((3 - k) * .25f); b && !inThin[k].empty()) {
+          glSampleMaski(0, b);
           draw(inThin[k]);
         }
       glDisable(GL_SAMPLE_MASK);
     };
     thinly([&](const std::vector<Batch> &b) {
-      see(view, {}, v.eye, px);
-      opaque(scene, VP, v.eye, fw, fh, b);
+      for (auto &r : some_) r.clear();
+      opaque(scene, VP, v.eye, fw, fh, some_, b);
     });
+    PASS("fading");
     drawSky(VP, v.eye, fw, fh);
+    PASS("sky");
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    see(view, glassy, v.eye, px, 0, 1e9f, &veil);
     common(scene[FM_PANE], v.eye, fw, fh);
     glUniform4f(scene[FM_PANE].u("uCubeP"), cubeP.x, cubeP.y, cubeP.z, cubeOn && cubeN >= 6 ? .92f : 0.f);
     scene[FM_PANE].m("uVP", VP);
-    play(FM_PANE);
+    play(seeGlass, FM_PANE);
     play(inMain, FM_PANE);
     thinly([&](const std::vector<Batch> &b) { play(b, FM_PANE); });
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
@@ -3628,11 +3842,13 @@ struct Renderer {
       glBindVertexArray(emptyVao);
       glDrawArrays(GL_TRIANGLES, 0, 6 * 12000);
     }
+    PASS("glass, particles");
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msFb);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, hdr.fb);
     glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    PASS("resolve");
     // post
     vec3 sp = v.eye + sun * 100.f;
     const float *m = VP.m;
@@ -3657,7 +3873,7 @@ struct Renderer {
       p.v3("uRight", rgt);
       p.v3("uUp", top);
     };
-    if (raining || ((river || fr.envA.x > .05f) && !lite)) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
+    if (raining || ((river || fr.envA.x > .05f) && !lite && gfx.on(Gfx::REFLECT))) {  // wet streets, open water and, after dark, polished asphalt mirror what is on the screen
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
       glGenerateMipmap(GL_TEXTURE_2D);
       full(ssrT);
@@ -3674,7 +3890,8 @@ struct Renderer {
       tri();
       glDisable(GL_BLEND);
     }
-    if (!air_.empty() && !lite) {
+    PASS("reflections");
+    if (!air_.empty() && !lite && gfx.on(Gfx::BEAMS)) {
       full(airT);
       common(air, v.eye, (float)airT.w, (float)airT.h);
       rays(air);
@@ -3692,6 +3909,7 @@ struct Renderer {
       glDisable(GL_BLEND);
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     }
+    PASS("air");
     const bool cut = len(v.eye - lastEye) > 12 || fabsf(gEnv.hour - lastHour) > .2f;
     const float dt = clampf(gTime - lastT, 0, .1f);
     if (!glows.empty()) {
@@ -3699,7 +3917,7 @@ struct Renderer {
       glViewport(0, 0, W, H);
       common(glow_, v.eye, fw, fh);
       glow_.m("uVP", VP);
-      glUniform4f(glow_.u("uK"), 1 / th, fw / fh, .55f * fr.envA.z + 1.3f * sat(gEnv.fog) + .4f * sat(gEnv.snow), gLens ? 1.f : 0.f);
+      glUniform4f(glow_.u("uK"), 1 / th, fw / fh, .55f * fr.envA.z + 1.3f * sat(gEnv.fog) + .4f * sat(gEnv.snow), gfx.on(Gfx::LENS) ? 1.f : 0.f);
       for (auto &q : glows) q.c.x *= fr.envB.y, q.c.y *= fr.envB.y, q.c.z *= fr.envB.y;
       glBindVertexArray(glowVao);
       glBindBuffer(GL_ARRAY_BUFFER, glowVb);
@@ -3710,7 +3928,7 @@ struct Renderer {
       glDisable(GL_BLEND);
       glBindVertexArray(emptyVao);
     }
-    if (gLens && ss.z > .02f && gEnv.flash < .004f && fr.envB.z < .8f && !(ss.x < -.1f || ss.x > 1.1f || ss.y < -.1f || ss.y > 1.1f)) {
+    if (gfx.on(Gfx::LENS) && ss.z > .02f && gEnv.flash < .004f && fr.envB.z < .8f && !(ss.x < -.1f || ss.x > 1.1f || ss.y < -.1f || ss.y > 1.1f)) {
       glBindFramebuffer(GL_FRAMEBUFFER, hdr.fb);
       glViewport(0, 0, W, H);
       common(flare, v.eye, fw, fh);
@@ -3721,7 +3939,9 @@ struct Renderer {
       glDrawArrays(GL_TRIANGLES, 0, 60);
       glDisable(GL_BLEND);
     }
-    if (!lite) {
+    PASS("halos");
+    const bool thrown = !lite && gfx.on(Gfx::GI);
+    if (thrown) {
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
       glGenerateMipmap(GL_TEXTURE_2D);
       full(giT);
@@ -3734,8 +3954,9 @@ struct Renderer {
       tri();
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     }
+    PASS("thrown light");
     GLuint pic = hdr.tex;
-    if (gLens && !lite && oldOk && !cut && dt > 1e-4f) {
+    if (gfx.on(Gfx::BLUR) && !lite && oldOk && !cut && dt > 1e-4f) {
       static std::vector<vec4> mv;
       mv.clear();
       std::sort(movers.begin(), movers.end(), [&](const Mover &a, const Mover &b) { return len(a.p - v.eye) - a.r < len(b.p - v.eye) - b.r; });
@@ -3759,6 +3980,7 @@ struct Renderer {
       pic = moT.tex;
       tex(TU_A, GL_TEXTURE_2D, hdr.tex);
     }
+    PASS("motion");
     oldVP = VP;
     oldOk = true;
     movers.clear();
@@ -3781,53 +4003,79 @@ struct Renderer {
     full(aoT);
     common(ao, v.eye, (float)aoT.w, (float)aoT.h);
     ao.m("uP", P);
+    ao.f("uOff", gfx.on(Gfx::AO) ? 0.f : 1.f);
     tri();
     full(aoB);
     common(blur, v.eye, (float)aoT.w, (float)aoT.h);
     tex(TU_A, GL_TEXTURE_2D, aoT.tex);
     blur.v3("uSunS", ss);
     tri();
-    down.use();
-    for (int i = 0; i < BL; i++) {
-      full(bloom[i]);
-      tex(TU_A, GL_TEXTURE_2D, i ? bloom[i - 1].tex : hdr.tex);
-      down.f("uFirst", i ? 0 : 1);
-      tri();
+    PASS("occlusion");
+    if (gfx.on(Gfx::BLOOM)) {
+      down.use();
+      for (int i = 0; i < BL; i++) {
+        full(bloom[i]);
+        tex(TU_A, GL_TEXTURE_2D, i ? bloom[i - 1].tex : hdr.tex);
+        down.f("uFirst", i ? 0 : 1);
+        tri();
+      }
+      up.use();
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_ONE, GL_ONE);
+      for (int i = BL - 1; i > 0; i--) {
+        full(bloom[i - 1]);
+        tex(TU_A, GL_TEXTURE_2D, bloom[i].tex);
+        tri();
+      }
+      glDisable(GL_BLEND);
     }
-    up.use();
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
-    for (int i = BL - 1; i > 0; i--) {
-      full(bloom[i - 1]);
-      tex(TU_A, GL_TEXTURE_2D, bloom[i].tex);
-      tri();
-    }
-    glDisable(GL_BLEND);
-    glBindFramebuffer(GL_FRAMEBUFFER, outFb);
+    PASS("bloom");
+    const bool again = gfx.on(Gfx::FXAA) || gfx.on(Gfx::SHARP);  // one more pass over the finished picture
+    if (again && (flat_.w != outW || flat_.h != outH || flatHdr != (hdrK > 0))) {
+      freeTarget(flat_);
+      flatHdr = hdrK > 0;
+      flat_ = makeTarget(outW, outH, flatHdr ? GL_RGBA16F : GL_RGBA8, false);
+    } else if (!again && flat_.fb)
+      freeTarget(flat_);
+    glBindFramebuffer(GL_FRAMEBUFFER, again ? flat_.fb : outFb);
     glViewport(0, 0, outW, outH);
     glBindVertexArray(emptyVao);
     common(post, v.eye, (float)outW, (float)outH);
     tex(TU_A, GL_TEXTURE_2D, pic);
     tex(TU_VEL, GL_TEXTURE_2D, giB.tex);
-    post.f("uGi", lite ? 0 : lerp(.55f, 1.f, fr.envA.x));
-    post.f("uLens", gLens && v.vhs < .01f ? 1.f : 0.f);
-    post.f("uHeat", gLens ? smooth(.45f, .85f, sun.y) * (1 - fr.envB.z) * (1 - fr.envA.y) * (1 - sat(gEnv.cover * 3)) * (gEnv.flash > .004f ? 0.f : 1.f) : 0.f);
+    post.f("uGi", !thrown ? 0 : lerp(.55f, 1.f, fr.envA.x));
+    post.f("uLens", gfx.on(Gfx::LENS) && v.vhs < .01f ? 1.f : 0.f);
+    post.f("uHeat", gfx.on(Gfx::LENS) ? smooth(.45f, .85f, sun.y) * (1 - fr.envB.z) * (1 - fr.envA.y) * (1 - sat(gEnv.cover * 3)) * (gEnv.flash > .004f ? 0.f : 1.f) : 0.f);
     post.v3("uYs", {fwd.y, rgt.y, top.y});
     tex(TU_D, GL_TEXTURE_2D, bloom[0].tex);
     tex(TU_E, GL_TEXTURE_2D, aoB.tex);
     post.v3("uSunS", ss);
     post.f("uVhs", v.vhs);
-    post.f("uDof", v.dof);
+    post.f("uDof", gfx.on(Gfx::DOF) ? v.dof : 0);
+    post.f("uHdr", hdrK);
+    post.f("uGlare", gfx.on(Gfx::BLOOM) ? 1.f : 0.f);
+    post.f("uGrain", gfx.on(Gfx::GRAIN) ? .012f : .004f);
+    post.f("uBright", gfx.bright());
     post.f("uFocus", v.focus);
     post.f("uFade", v.fade);
     post.f("uSat", v.sat);
     post.f("uNear", nearZ);
     post.f("uFar", farZ);
     tri();
+    if (again) {
+      glBindFramebuffer(GL_FRAMEBUFFER, outFb);
+      common(last, v.eye, (float)outW, (float)outH);
+      last.f("uFx", gfx.on(Gfx::FXAA) ? 1.f : 0.f);
+      last.f("uSharp", gfx.v[Gfx::SHARP] * .5f);
+      tex(TU_A, GL_TEXTURE_2D, flat_.tex);
+      tri();
+    }
+    PASS("final picture");
     clockStop();
   }
   vec3 roofAt{1e9f, 0, 0};
   int roofVer = -1;
+  bool flatHdr = false;
 };
 static Renderer R;
 // ============================================================================
@@ -28992,7 +29240,7 @@ static float faceTh(float u) {
   return PI * t * (.52f + .48f * t * t);
 }                                               // denser columns on the face
 static const Mesh &headMesh(int q, bool fem) {  // women: finer nose and jaw, thinner higher brows, lashes
-  static Mesh M[2][3];
+  static thread_local Mesh M[2][3];
   Mesh &o = M[fem][q];
   if (!o.v.empty()) return o;
   int nu = q == 2 ? 44 : q ? 26 : 10, nv = q == 2 ? 34 : q ? 19 : 7;
@@ -29042,7 +29290,7 @@ static const Mesh &headMesh(int q, bool fem) {  // women: finer nose and jaw, th
 }
 static vec3 headOff(vec3 p, float t) { return p + norm(p - vec3{-.008f, std::min(p.y, .02f), 0}) * t; }
 static const Mesh &hairMesh(int type, bool hat, bool lo) {
-  static Mesh M[10][2][2];
+  static thread_local Mesh M[10][2][2];
   Mesh &o = M[type][hat][lo];
   if (!o.v.empty()) return o;
   MB b(&o);
@@ -29107,7 +29355,7 @@ static const Mesh &hairMesh(int type, bool hat, bool lo) {
   return o;
 }
 static const Mesh &hatMesh(int type, int q) {
-  static Mesh M[9][3];
+  static thread_local Mesh M[9][3];
   Mesh &o = M[type][q];
   if (!o.v.empty()) return o;
   MB b(&o);
@@ -29241,7 +29489,7 @@ static const Mesh &hatMesh(int type, int q) {
 }
 // Left hand, wrist at the origin: x along the fingers, y off the back of the hand, z on the thumb side. Mirrored for the right.
 static const Mesh &handMesh(int grip, int q) {
-  static Mesh M[2][3];
+  static thread_local Mesh M[2][3];
   Mesh &o = M[grip][q];
   if (!o.v.empty()) return o;
   MB b(&o);
@@ -29289,7 +29537,7 @@ static const Mesh &handMesh(int grip, int q) {
 }
 // Shoes: ankle at the origin, toe along +x, sole at y = -ANKLE.
 static const Mesh &shoeMesh(int type, int q) {
-  static Mesh M[3][3];
+  static thread_local Mesh M[3][3];
   Mesh &o = M[type][q];
   if (!o.v.empty()) return o;
   bool dr = type == 1;
@@ -29364,7 +29612,7 @@ struct Skin {  // lofted cloth and limbs, plus trim laid on the last tube
   vec3 P[34 * 33], N[34 * 33], la[2], ld[2];
   float lr = 0, ll = 0;  // the first lap rows of a tube are kept off the thighs: start, direction, radius and length of each
   static const vec2 *circle(int seg, bool box) {
-    static vec2 T[2][33][33];
+    static thread_local vec2 T[2][33][33];
     vec2 *t = T[box][seg];
     if (t[0].x == 0)
       for (int i = 0; i <= seg; i++) {
@@ -29560,7 +29808,7 @@ static vec3 torso(float v, bool fem) {
 static int lodFor(float dist) { return dist < 12 ? 0 : dist < 34 ? 1 : 2; }  // which level of detail suits a person this far from the camera
 static void drawPerson(MB &m, const Skel &s, const Look &L, int lod) {       // lod 0 near, 1 middle, 2 far
   const vec3 *j = s.j;
-  static Skin sk;
+  static thread_local Skin sk;
   sk.mb = &m;
   const int Q = L.hero ? 2 : lod ? 0 : 1, sg = Q == 2 ? 20 : Q ? 14 : 8, tt = L.topT;
   const float bk = L.bulk;
@@ -54096,8 +54344,21 @@ struct Life {
       s.bird[i] = {b.st < 0 ? vec3{0, -50, 0} : b.p, b.yaw, b.flap, b.fly, b.peck};
     }
   }
-  // Everybody in view, from a snapshot. The nearest get every detail; how near counts by their size on the screen.
-  void draw(MB &b, const Snap &s, const View &v) {
+  // Everybody in view, from a snapshot. The nearest get every detail; how near counts by their size on the screen. The helpers draw a few people each into meshes
+  // of their own, which are added to all.
+  struct Figure {
+    NpcS o;
+    int lod;  // as drawPerson has it, 3: drawFar
+    float d;
+    bool carry, fine;
+    Skel sk;
+  };
+  std::vector<Figure> shown_;
+  std::vector<Mesh> crowd;
+  Aside drawing;
+  int crowds = 0;
+  void draw(MB &b, const Snap &s, const View &v) {  // begins it; drawn() waits for the end
+    drawing.done();
     const vec3 f = norm(v.at - v.eye), rt = norm(cross(f, vec3{0, 1, 0})), up = cross(rt, f);
     const float ty = tanf(v.fov * .5f), tx = ty * R.W / std::max(1, R.H), zoom = ty / tanf(.5f);
     struct D {
@@ -54115,14 +54376,11 @@ struct Life {
       q[n++] = {L * zoom, i};
     }
     std::sort(q, q + n, [](const D &a, const D &c) { return a.d < c.d; });
+    shown_.clear();
     for (int k = 0; k < n; k++) {
       const NpcS &o = s.npc[q[k].i];
-      const Look &l = gWardrobe[o.look];
-      int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
-      Skel sk = personSkel(o, l, s);
-      drawPerson(b, sk, l, lod);
-      fx.feet(sk, len(o.p - v.eye));
-      if (q[k].d < 60 && (o.hold || o.kit)) carry(b, o, l, sk, s, lod == 0);
+      const int lod = q[k].d < 8.5f && k < 7 ? 0 : q[k].d < 25 && k < 30 ? 1 : 2;
+      shown_.push_back({o, lod, len(o.p - v.eye), q[k].d < 60 && (o.hold || o.kit), lod == 0, {}});
     }
     for (const FarS &o : s.far) {
       if (o.link < 0) continue;
@@ -54134,26 +54392,45 @@ struct Life {
       if (z < 0 || fabsf(dot(d, rt)) > z * tx + 1.5f || fabsf(dot(d, up)) > z * ty + 2) continue;
       k.yaw = toYaw(l.d);
       k.id = o.id;
+      k.look = o.look;
       k.kit = o.kit & 15;
-      const Look &w = gWardrobe[o.look];
-      k.phase = figPhase(o.kit, o.s, w.scale);
+      k.phase = figPhase(o.kit, o.s, gWardrobe[o.look].scale);
       k.speed = o.kit & FG_STILL ? 0 : o.kit & FG_RUN ? 4.5f : o.kit & FG_JOG ? 3.1f : 1.4f;
       k.pet = k.p + l.d * .9f - side(l.d) * .5f;
       k.petYaw = k.yaw;
       k.petPh = o.s * 7.6f;
-      Skel sk = personSkel(k, w, s);
-      if (L * zoom < 58)
-        drawPerson(b, sk, w, 2), fx.feet(sk, L);
-      else
-        drawFar(b, sk, w);
-      if (k.kit && L * zoom < 80) carry(b, k, w, sk, s, false);
+      shown_.push_back({k, L * zoom < 58 ? 2 : 3, L, k.kit && L * zoom < 80, false, {}});
     }
+    const int N = (int)shown_.size(), near_ = std::min(8, N), parts = near_ + (N - near_ + 7) / 8;  // the nearest take longest and go one by one
+    if ((int)crowd.size() < parts) crowd.resize(parts);
+    crowds = parts;
+    drawing.start(parts, [this, near_, N, &s](int c) {
+      crowd[c].clear();
+      MB m(&crowd[c]);
+      const int i0 = c < near_ ? c : near_ + (c - near_) * 8, i1 = c < near_ ? c + 1 : std::min(N, i0 + 8);
+      for (int i = i0; i < i1; i++) {
+        Figure &q = shown_[i];
+        const Look &l = gWardrobe[q.o.look];
+        q.sk = personSkel(q.o, l, s);
+        if (q.lod < 3)
+          drawPerson(m, q.sk, l, q.lod);
+        else
+          drawFar(m, q.sk, l);
+        if (q.carry) carry(m, q.o, l, q.sk, s, q.fine);
+      }
+    });
     for (int i = 0; i < BIRD_N; i++) {
       const BirdS &o = s.bird[i];
       vec3 d = o.p - v.eye;
       float L = len(d);
       if (L < 55 && dot(d, f) > -1) pigeon(b, o, i, L * zoom < 12);
     }
+  }
+  void drawn(std::vector<const Mesh *> &all) {
+    drawing.done();
+    for (int c = 0; c < crowds; c++) all.push_back(&crowd[c]);
+    for (const Figure &q : shown_)
+      if (q.lod < 3) fx.feet(q.sk, q.d);
   }
 };
 static Life life;
@@ -73219,7 +73496,7 @@ struct Chart {
         }
       }
     glBindVertexArray(vao);
-    glMultiDrawArrays(GL_TRIANGLES, from.data(), many.data(), (GLsizei)from.size());
+    for (size_t i = 0; i < from.size(); i++) glDrawArrays(GL_TRIANGLES, from[i], many[i]);  // glMultiDrawArrays makes the driver catch up with everything first
     if (rn) {
       glBindVertexArray(rao);
       glDrawArrays(GL_TRIANGLES, 0, rn);
@@ -73832,7 +74109,7 @@ struct SaveData {
       skated;  // rides: kind and colour of what is his; skated: rails and ledges that have counted as new; coach: how far the first steps on the board are
   long bank = 0;
   int shirt = 0, beanie = 0;
-  float street[STREET_N] = {}, ramp[RAMP_N] = {};
+  float street[STREET_N] = {}, ramp[RAMP_N] = {}, gfx[Gfx::SAVED] = {};
   float armor = 0, hour = 17.1f, lap = 0, air = 0, top = 0, pin[2] = {};
   double secs = 0, way[4] = {};
   bool gone = false, asked = false, pinned = false;  // gone: the Vesper at the barricade has been taken; asked: Murray has rung about his cars
@@ -73890,6 +74167,7 @@ struct SaveData {
     v.num("weather", sky, 0, 5);
     v.num("radio_off", mute, 0, 1);
     v.row("camera", view, 2, 0, 2);
+    v.row("graphics", gfx, Gfx::SAVED, 0, 99);
   }
   // What fits by itself but not together.
   void mend() {
@@ -74250,7 +74528,7 @@ struct Tally {  // since the game was started
 #include "gridlock_weather.hpp"
 #include "gridlock_files.hpp"
 struct Front {
-  enum Page { HOME, KEYS, OPTIONS, STATS, CHART, FILES } page = HOME;
+  enum Page { HOME, KEYS, OPTIONS, STATS, CHART, FILES, GRAPHICS } page = HOME;
   int sel = 0, opt = 0, tab = GU_FOOT;
   float t = 0, pageT = 0;
   bool quit = false, title = true, direct = false, asked = false;
@@ -74369,7 +74647,7 @@ struct Front {
         Player::aimHelp = (Player::aimHelp + d + 3) % 3;
         break;
       case 8:
-        gLens = !gLens;
+        go(GRAPHICS);
         break;
     }
   }
@@ -74385,7 +74663,7 @@ struct Front {
            : i == 4 ? D[dayPart(title ? startHour : gEnv.hour)]
            : i == 5 ? S[sky]
            : i == 7 ? Player::aimHelp == Player::AIM_LOCK ? "LOCK ON" : Player::aimHelp == Player::AIM_SOFT ? "A LITTLE" : "NONE"
-           : i == 8 ? gLens ? "ON" : "OFF"
+           : i == 8 ? "OPEN"
            : gridvoice::engine.state < 0 ? "NONE IN WINDOWS"
                     : gVoiceWant ? "ON" : "OFF";
   }
@@ -74423,7 +74701,141 @@ struct Front {
     pageT = 0;
     opt = 0;
     asked = false;
+    if (p == GRAPHICS) opt = 1, topRow = 0, hdrWas = gfx.deep, hdrAsk = 0;
     if (p == KEYS) tab = title ? GU_FOOT : hud.guide(hero.mode, hero.veh) % GU_N;
+  }
+  // ---- the graphics page: a long list under headings ----
+  struct GRow {
+    int id;  // a Gfx::What, or one of the two below, or a heading
+    const char *head;
+  };
+  enum { G_LEVEL = Gfx::N, G_RESET, G_HEAD };
+  int topRow = 0, rowsSeen = 9;
+  float hdrAsk = 0, spin = 0;  // hdrAsk: seconds left to say that the HDR picture is to stay
+  bool hdrWas = false;
+  static const std::vector<GRow> &sheet() {
+    static const std::vector<GRow> S = {{G_HEAD, "PICTURE"}, {G_LEVEL, ""}, {Gfx::FULL, ""}, {Gfx::SCALE, ""}, {Gfx::SYNC, ""}, {Gfx::LIMIT, ""}, {Gfx::COUNTER, ""}, {Gfx::BRIGHT, ""}, {Gfx::SHARP, ""},
+                                        {G_HEAD, "SMOOTH EDGES"}, {Gfx::MSAA, ""}, {Gfx::FXAA, ""},
+                                        {G_HEAD, "QUALITY"}, {Gfx::SHADOW, ""}, {Gfx::REFLECT, ""}, {Gfx::AO, ""}, {Gfx::GI, ""}, {Gfx::BEAMS, ""}, {Gfx::DETAIL, ""}, {Gfx::FILTER, ""}, {Gfx::BLOOM, ""},
+                                        {G_HEAD, "CAMERA"}, {Gfx::BLUR, ""}, {Gfx::LENS, ""}, {Gfx::DOF, ""}, {Gfx::GRAIN, ""},
+                                        {G_HEAD, "HDR"}, {Gfx::HDR, ""}, {Gfx::WHITE, ""}, {Gfx::PEAK, ""}, {G_HEAD, "START AGAIN"}, {G_RESET, ""}};
+    return S;
+  }
+  void graphic(int id, int d) {
+    tick_(d > 0 ? 1.8f : 1.5f);
+    if (id == G_LEVEL) {
+      const int l = gfx.preset();
+      gfx.preset(l == Gfx::LEVELS ? 2 : (l + d + Gfx::LEVELS) % Gfx::LEVELS);
+    } else if (id == G_RESET) {
+      const int f = gfx.v[Gfx::FULL];
+      gfx.standard();
+      gfx.v[Gfx::FULL] = f;
+    } else
+      gfx.change(id, d);
+  }
+  static std::string gName(int id) { return id == G_LEVEL ? "Overall quality" : id == G_RESET ? "Everything as it was at first" : Gfx::item(id).name; }
+  static std::string gValue(int id) {
+    static const char *L[] = {"LOW", "MEDIUM", "HIGH", "ULTRA", "YOUR OWN"};
+    return id == G_LEVEL ? L[gfx.preset()] : id == G_RESET ? "RESET" : Gfx::item(id).is[gfx.v[id]];
+  }
+  static std::string gNote(int id) {
+    if (id == G_LEVEL) return "Sets everything that costs speed at once. High is the look the game was made for; low is for slow graphics cards.";
+    if (id == G_RESET) return "Puts every setting on this page back.";
+    if (id == Gfx::HDR) return gfx.hdrNote;
+    if (id == Gfx::SCALE) return fmt("%s Now %d x %d.", Gfx::item(id).note, R.W, R.H);
+    return Gfx::item(id).note;
+  }
+  void steerGraphics(int dx, int dy, bool ok, bool esc, bool mv, bool ck, float wh, int at, float dt) {
+    const auto &S = sheet();
+    const int n = (int)S.size();
+    if (gfx.deep && !hdrWas) hdrAsk = 15;
+    hdrWas = gfx.deep;
+    if (hdrAsk > 0) {  // whoever cannot see the picture cannot answer either
+      hdrAsk -= dt;
+      if (ok || (ck && at == 498))
+        hdrAsk = 0, tick_(1.8f);
+      else if (esc || hdrAsk <= 0 || (ck && at == 499))
+        hdrAsk = 0, gfx.v[Gfx::HDR] = 0, tick_(1.3f);
+      return;
+    }
+    if (dy) {
+      do opt = (opt + dy + n) % n;
+      while (S[opt].id == G_HEAD);
+      const int from = opt && S[opt - 1].id == G_HEAD ? opt - 1 : opt;
+      topRow = std::max(opt - rowsSeen + 1, std::min(from, topRow));
+      tick_();
+    }
+    spin += wh;
+    if (const int k = (int)spin) {
+      spin -= k;
+      topRow -= k;
+    }
+    topRow = std::max(0, std::min(n - rowsSeen, topRow));
+    const int hit_ = at >= 400 && at < 400 + n ? at - 400 : -1;
+    if (hit_ >= 0 && mv) opt = hit_;
+    if (dx)
+      graphic(S[opt].id, dx);
+    else if (ok)
+      graphic(S[opt].id, 1);
+    else if (ck && hit_ >= 0)
+      opt = hit_, graphic(S[opt].id, mouse.x < valueX ? -1 : 1);
+    else if (esc || (ck && at == 99)) {
+      go(OPTIONS);
+      opt = 8;
+      tick_(1.3f);
+    }
+  }
+  void graphics(float x, float y, float w, float h) {
+    const auto &S = sheet();
+    ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "ADVANCED GRAPHICS");
+    ink.text(FN_BODY, 15, x + w - 124, y + 24, C(Ink::PAPER, .8f), fmt("%d FPS", (int)(gfx.fps + .5f)), 1);
+    ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
+    const float rh = 35, vw = 236, vx = x + w - vw - 40, y0 = y + 86;
+    valueX = vx + vw * .5f;
+    rowsSeen = std::max(3, std::min((int)S.size(), (int)((h - 86 - 48) / rh)));
+    topRow = std::max(0, std::min((int)S.size() - rowsSeen, topRow));
+    for (int k = 0; k < rowsSeen; k++) {
+      const int i = topRow + k, id = S[i].id;
+      const float yy = y0 + k * rh;
+      if (id == G_HEAD) {
+        ink.text(FN_CAPS, 15, x + 28, yy + 4, C(Ink::CAB, .9f), S[i].head);
+        continue;
+      }
+      const bool on = i == opt, idle = (id == Gfx::WHITE || id == Gfx::PEAK) && !gfx.deep;
+      if (on) ink.box(x + 18, yy - 16, w - 46, 32, 7, C(0x34313b));
+      ink.text(FN_BODY, 20, x + 40, yy, C(Ink::PAPER, idle ? .5f : 1), gName(id));
+      ink.box(vx, yy - 13, vw, 26, 6, C(on ? Ink::CAB : 0x24222a));
+      ink.fit(FN_CAPS, 16, vx + vw * .5f, yy + .5f, C(on ? Ink::NIGHT : Ink::PAPER, idle ? .5f : 1), gValue(id), vw - 48, 0);
+      if (id != G_RESET)
+        for (float s : {-1.f, 1.f}) ink.icon(IC_CHEV, vx + vw * .5f + s * (vw * .5f - 14), yy, 11, C(on ? Ink::NIGHT : Ink::DUST), Ink::Fx(), s * PI / 2);
+      spots.push_back({x + 18, yy - rh * .5f, w - 46, rh, 400 + i});
+    }
+    const float bar = rowsSeen * rh - 8, part = (float)rowsSeen / S.size();  // how far down the list
+    ink.box(x + w - 22, y0 - 14, 6, bar, 3, C(0x24222a));
+    ink.box(x + w - 22, y0 - 14 + bar * topRow / S.size(), 6, bar * part, 3, C(Ink::CAB, .8f));
+    if (S[opt].id != G_HEAD) ink.fit(FN_BODY, 16, x + 28, y + h - 24, C(Ink::PAPER, .85f), gNote(S[opt].id), w - 56, -1);
+    if (hdrAsk > 0) {
+      const float bw = std::min(w - 40, 520.f), bh = 150, xx = x + (w - bw) * .5f, yy = y + (h - bh) * .5f;
+      spots.clear();
+      ink.box(xx - 3, yy - 3, bw + 6, bh + 6, 14, C(Ink::CAB));
+      ink.box(xx, yy, bw, bh, 12, C(0x17151d));
+      ink.text(FN_STEN, 26, xx + bw * .5f, yy + 34, C(Ink::CAB), "KEEP THE HDR PICTURE?", 0);
+      ink.text(FN_BODY, 18, xx + bw * .5f, yy + 66, C(Ink::PAPER), fmt("Without an answer HDR goes off in %d seconds.", (int)ceilf(hdrAsk)), 0);
+      for (int k = 0; k < 2; k++) {
+        const float q = xx + bw * .5f + (k ? 12.f : -172.f);
+        ink.box(q, yy + 94, 160, 34, 7, C(k ? 0x34313b : Ink::CAB));
+        ink.text(FN_CAPS, 17, q + 80, yy + 111.5f, C(k ? Ink::PAPER : Ink::NIGHT), k ? "NO  (ESC)" : "KEEP  (ENTER)", 0);
+        spots.push_back({q, yy + 94, 160, 34, 498 + k});
+      }
+    }
+  }
+  // The frame rate in the corner, over everything.
+  void counter(GLuint fb, int pw, int ph) {
+    if (!gfx.on(Gfx::COUNTER)) return;
+    Renderer::tex(TU_NOISE, GL_TEXTURE_2D, R.noise);
+    ink.begin(fb, pw, ph);
+    ink.text(FN_STEN, 18, ink.W - 12, 13, C(0xffffff, .92f), fmt("%d FPS", (int)(gfx.fps + .5f)), 1, Hud::ol(2));
+    ink.flush();
   }
   static int percent() { return (int)(100. * (double)gameFiles.got / (double)std::max(1ull, (unsigned long long)gameFiles.total)); }
   void openPause() {
@@ -74479,6 +74891,10 @@ struct Front {
       vec2 m{much(K_RIGHT) - much(K_LEFT), much(K_DOWN) - much(K_UP)};
       int s = chart.steer(dt, m, much(K_ACT) - much(K_Q), wh, mouse, mv, press, ck, in.hit[K_OK] || in.hit[K_OLLIE]);
       if (s) snd.play(SX_CLICK, .5f, 0, s == 1 ? 1.2f : .8f);
+      return NOTHING;
+    }
+    if (page == GRAPHICS) {
+      steerGraphics(dx, dy, ok, esc, mv, ck, wh, at, dt);
       return NOTHING;
     }
     if (page == HOME) {
@@ -74664,7 +75080,7 @@ struct Front {
       ink.box(0, 0, W_, H, 0, C(Ink::NIGHT, .40f));
       ink.side(0, 0, W_ * .75f, H, C(Ink::NIGHT, .72f), C(Ink::NIGHT, 0));
     }
-    const float bx = 392, bw = std::min(W_ - bx - 44, 900.f), by = title ? 262 : 160,
+    const float bx = 392, bw = std::min(W_ - bx - 44, 900.f), by = title ? page == GRAPHICS ? 184 : 262 : 160,
                 bh = std::min(H - by - 74, page == OPTIONS ? 92 + OPT_N * OPT_H - 10.f
                                            : page == STATS   ? 404.f
                                            : page == FILES ? 400.f
@@ -74680,7 +75096,7 @@ struct Front {
         logo(66, 104, z * .72f, 9);
       column(74, page == HOME ? 356 : 300, 1);
     } else {
-      header(page == HOME ? "PAUSED" : page == KEYS ? "CONTROLS" : page == STATS ? "STATS" : page == FILES ? "GAME FILES" : "OPTIONS", 66, 88);
+      header(page == HOME ? "PAUSED" : page == KEYS ? "CONTROLS" : page == STATS ? "STATS" : page == FILES ? "GAME FILES" : page == GRAPHICS ? "GRAPHICS" : "OPTIONS", 66, 88);
       column(74, 200, 1);
     }
     if (page == HOME) {
@@ -74700,16 +75116,17 @@ struct Front {
     if (page == KEYS) keys(bx, by, bw, bh);
     if (page == OPTIONS) options(bx, by, bw);
     if (page == STATS) stats(bx, by, bw);
+    if (page == GRAPHICS) graphics(bx, by, bw, bh);
     if (page == FILES) files(bx, by, bw);
     const float ex = bx + bw - 96;
     ink.text(FN_BODY, 15, ex + 40, by + 24, C(Ink::PAPER, .8f), "Back");
     ink.prompt(ex, by + 24, "ESC", 11.5f, Ink::PAPER, true);
-    spots.push_back({ex - 8, by + 6, 84, 36, 99});
+    if (hdrAsk <= 0) spots.push_back({ex - 8, by + 6, 84, 36, 99});
     if (page == KEYS)
       foot({{"A D", "Other vehicles"}, {"ESC", "Back"}});
     else if (page == HOME)
       ;
-    else if (page == OPTIONS)
+    else if (page == OPTIONS || page == GRAPHICS)
       foot({{"W S", "Choose"}, {"A D", "Change"}, {"ESC", "Back"}});
     else if (page == FILES)
       foot({{"ENTER", gameFiles.busy ? "Stop" : gameFiles.needed() ? "Download" : "Good"}, {"ESC", "Back"}});
@@ -74787,7 +75204,7 @@ struct Front {
             w - 60);
   }
   void options(float x, float y, float w) {
-    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Street voices", "Aiming help", "Motion blur, lens flare"};
+    static const char *N[OPT_N] = {"Music", "Camera shake", "Invert look", "Mouse speed", "Time of day", "Weather", "Street voices", "Aiming help", "Advanced graphics"};
     static const int I[OPT_N] = {IC_RADIO, IC_TAPE, IC_CHEV, IC_ARROW, IC_SUN, IC_RAIN, IC_SMILE, IC_PISTOL, IC_TAPE};
     ink.text(FN_STEN, 25, x + 28, y + 32, C(Ink::CAB), "HOW YOU LIKE IT");
     ink.checkRow(x + 22, y + 56, w - 44, 3.6f, .85f);
@@ -75009,6 +75426,7 @@ void Saves::keep(SaveData &d) const {
   d.mute = ears.mute;
   d.view[0] = cam.mode;
   d.view[1] = mcam.mode;
+  gfx.put(d.gfx);
 }
 void Saves::options() const {
   const SaveData &d = held;
@@ -75020,6 +75438,10 @@ void Saves::options() const {
   ears.mute = d.mute;
   cam.mode = d.view[0];
   mcam.mode = d.view[1];
+  if (d.gfx[0] >= 1)
+    gfx.get(d.gfx);
+  else if (d.street[21] > .5f)  // from before 1.02, with "Motion blur, lens flare" off
+    gfx.v[Gfx::BLUR] = gfx.v[Gfx::LENS] = 0, gfx.v[Gfx::REFLECT] = 1;
   front.startHour = d.hour;
   hud.seeded = false;
 }
@@ -75226,6 +75648,7 @@ struct Game {
   bool again = false;  // the weather to come back to; again: the same moment is shown once more
   // show is called between the stages with the share of the work that is done, so that the window can say something meanwhile.
   void init(const std::function<void(float)> &show = [](float) {}) {
+    helpers.begin();
     ink.init();
     R.makeNoise();
     show(.1f);
@@ -75641,11 +76064,14 @@ struct Game {
     gridPad.begin(in,padActive,mode==TITLE||mode==PAUSE||(mode==PLAY&&extras.menu()),mode==REPLAY,dt);
     View v = advance(dt);
     gridPad.end(in);
+    PASS("game");
 #ifdef GRIDLOCK_DEV
     if (mode == PLAY) film.view(v, shown.pos, dt);
 #endif
     mix();
+    PASS("sound");
     draw(v, dt, fb, pw, ph, scale);
+    PASS("overlay");
 #ifdef GRIDLOCK_DEV
     if (film.hideHud) {
       film.paint(fb, pw, ph, dt);
@@ -75666,30 +76092,44 @@ struct Game {
     R.glowEye = v.eye;
     W.draw(v.eye, norm(v.at - v.eye));
     lanternLights(v.eye);
+    PASS("city");
     static Mesh m;
+    static std::vector<const Mesh *> all;
     m.clear();
+    all.assign(1, &m);
     MB b(&m);
     const Snap &s = shown;
+    R.foresee(v);
     Kit::westLive(b, v.eye);
     player.draw(b, s, v);
     if ((s.flags & SNF_BOARD) && (s.mode == PM_BOARD || (len(s.boardP - v.eye) > .62f && len(v.eye - s.sk.j[J_HEAD]) > .42f)))
       R.inst(&life.boardMesh, mTrans(s.boardP) * mQuat(s.boardQ));
+    PASS("hero");
     life.draw(b, s, v);
+    PASS("people");
     police.draw(b, s, v);
     drawRiders(b, s, v);
+    PASS("riders");
     cars.draw(s, v);
+    PASS("cars");
     traffic.drawSignals(b, v.eye);
     harbor.draw(b, v);
     missions.draw(b, s, v);
     extras.draw(b, s, v);
-    R.dyn.upload(m, true);
+    PASS("signals, extras");
+    life.drawn(all);
+    PASS("people done");
+    R.dyn.upload(all);
     fx.emitQuads(v);
+    PASS("moving mesh");
     R.render(v, s.pos + vec3{0, .8f, 0}, fb, pw, ph);
     if (mode == PLAY) extras.snap(fb, pw, ph);
+    PASS("extras snap");
 #ifdef GRIDLOCK_DEV
     if (film.hideHud) return;
 #endif
     front.paint(mode == PLAY, mode == REPLAY, s, v, dt, fb, pw, ph);
+    front.counter(fb, pw, ph);
   }
 };
 static Game game;
@@ -75735,8 +76175,10 @@ struct Held {
 // with more than 90 beats a second gets a picture on every beat only while the work fits with room to spare: an even 60 looks better than a 120 that stumbles.
 struct Pacer {
   double hz = 60, last = 0, owe = 0, flip = 0, off = 0, due = 0;
-  int each = 1, good = 0, bad = 0, rest = 0, slip = 0;
-  bool loose = false;
+  int each = 1, good = 0, bad = 0, rest = 0, slip = 0, nap = 900, fine = 0;  // nap: pictures until the next try at the full rate; longer after every one that failed
+  bool loose = false, sync = true;
+  int cap = 0;  // the player's own limit: 0 none, the game goes by the screen; -1 as fast as it can
+  bool own() const { return cap || !sync; }
   void screen(double h) {
     if (!(h >= 24 && h <= 500)) h = 60;
     if (fabs(h - hz) < .5) return;
@@ -75752,6 +76194,10 @@ struct Pacer {
       owe = 0;
       return .05f;
     }
+    if (own()) {
+      owe = 0;
+      return (float)dt;
+    }
     const double P = 1 / hz, n = std::max(1., floor(dt / P + .5));
     off += (fabs(dt - n * P) / P - off) * .03;
     if (off > .22) return (float)dt;  // off: how far from the beat it usually is; a machine that keeps no beat gets the plain time
@@ -75766,7 +76212,7 @@ struct Pacer {
   }
   // ms: what the slower of processor and graphics needed for the picture.
   void cost(float ms) {
-    if (hz <= 90) return;
+    if (hz <= 90 || own()) return;
     if (rest > 0) rest--;
     const double P = 1000 / hz;
     if (each == 1) {
@@ -75774,19 +76220,25 @@ struct Pacer {
       if (bad > 60) {
         each = 2;
         bad = good = 0;
-        rest = 1800;
-      }
+        rest = nap;
+        nap = std::min(nap * 2, 14400);
+      } else if (++fine > 7200)
+        nap = 900, fine = 0;
     } else {
-      good = ms < .7 * P ? good + 1 : 0;
+      good = ms < .98 * P ? good + 1 : std::max(0, good - 6);  // at the full rate there is less to do for each picture
       if (good > 120 && rest <= 0) {
         each = 1;
-        good = bad = 0;
+        good = bad = fine = 0;
       }
     }
   }
   // Seconds to hold a finished picture back so that it goes out on the right beat. Whether handing it over waits for the screen differs from system to system:
   // if it does, flip tells where the beat is, and if not, an even distance to the last one has to do; the hair less lets a delay that crept in wear off.
   double wait(double t) {
+    if (own()) {
+      due = cap > 0 && due + 1. / cap > t && due - t < .1 ? due + 1. / cap : t;
+      return due - t;
+    }
     double e = (each > 1 || loose) && flip > 0 ? std::max(flip + (each - .45) / hz, due + (each - .002) / hz) : t;
     if (e < t || e - t > .1) e = t;
     due = e;
@@ -75795,6 +76247,12 @@ struct Pacer {
   // The picture was handed over from a to b. For a window that nobody sees, and on some systems always, the program is not held up then: it would draw hundreds
   // a second and empty the battery. Half a second of that and the clock keeps the beat, until the screen does again.
   void shown(double a, double b) {
+    if (own()) {
+      loose = false;
+      slip = 0;
+      flip = b;
+      return;
+    }
     if (loose) {
       slip = b - a > .0015 ? slip + 1 : 0;
       if (slip > 10) {

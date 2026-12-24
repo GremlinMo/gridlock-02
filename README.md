@@ -11,6 +11,7 @@
 - Native 64-bit Windows 11 C++ port using OpenGL 4.1.
 - GTA-style Xbox controller mapping, keyboard/mouse, weapon and radio selection wheels, Australian and worldwide internet radio with offline fallback.
 - Four subsequent updates covering expanded city life, skateboard tricks, shops and activities, street conversations, recorded voices and engine audio, weather, lighting, aiming assistance and controller map fixes.
+- Advanced graphics settings: quality levels, MSAA and FXAA anti-aliasing, resolution, HDR output, V-sync, frame rate limit and every effect on its own.
 - Original procedural world, missions, vehicles and game systems.
 
 Patches since then carry version numbers: see [PATCH_NOTES.md](PATCH_NOTES.md).

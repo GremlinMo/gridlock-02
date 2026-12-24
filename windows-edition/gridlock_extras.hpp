@@ -99,7 +99,7 @@ static void gStreetPut(float *a, float *ramp) {
   for (int i = 0; i < 6; i++) a[n + i] = (float)spots.tier[i];
   a[n + 6] = gVoiceWant ? 0.f : 1.f;
   a[n + 7] = (float)Player::aimHelp;
-  a[n + 8] = gLens ? 0.f : 1.f;
+  a[n + 8] = gfx.on(Gfx::LENS) ? 0.f : 1.f;
   for (size_t i = 0; i < ramps.all.size() && i < 24; i++) {
     const auto &o = ramps.all[i];
     const float q[] = {(float)o.kind + 1, o.p.x, o.p.y, o.p.z, o.yaw};
@@ -123,7 +123,6 @@ static void gStreetGet(const float *a, const float *ramp) {
   for (int i = 0; i < 6; i++) spots.tier[i] = std::max(0, std::min(3, (int)a[13 + i]));
   gVoiceWant = a[19] < .5f;
   Player::aimHelp = std::max(0, std::min(2, (int)a[20]));
-  gLens = a[21] < .5f;
   town.wear(have ? (int)a[2] : 0);
   for (int i = 0; i < 24; i++)
     if (const int k = (int)ramp[i * 5] - 1; k >= 0 && k < Ramps::KINDS) ramps.put(k, {ramp[i * 5 + 1], ramp[i * 5 + 2], ramp[i * 5 + 3]}, ramp[i * 5 + 4]);
@@ -562,7 +561,7 @@ static bool devDo(const std::string &w, float n) {
     return true;
   }
   if (w == "lens") {
-    gLens = n > .5f;
+    gfx.v[Gfx::BLUR] = gfx.v[Gfx::LENS] = n > .5f;
     return true;
   }
   if (w == "spell") {  // what the weather does by itself in n hours

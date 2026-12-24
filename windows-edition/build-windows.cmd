@@ -12,13 +12,13 @@ where zig >nul 2>&1 && goto zig
 echo No compiler found. Install MSYS2 with mingw-w64-x86_64-gcc, or Zig 0.15.2, and try again.
 exit /b 1
 :gnu
-echo Building with g++. This takes a minute or two...
-g++ -std=c++17 -O1 -g0 -static -Wl,--stack,16777216 gridlock.cpp -o Gridlock02.exe %LIBS%
+echo Building with g++. This takes two to four minutes...
+g++ -std=c++17 -O2 -g0 -static -Wl,--stack,16777216 gridlock.cpp -o Gridlock02.exe %LIBS%
 if errorlevel 1 exit /b 1
 goto done
 :zig
 echo Building with Zig. This takes a few minutes...
-zig c++ -target x86_64-windows-gnu -std=c++17 -O1 -g0 -fno-sanitize=all -Wl,--stack,16777216 gridlock.cpp -o Gridlock02.exe %LIBS%
+zig c++ -target x86_64-windows-gnu -std=c++17 -O2 -g0 -fno-sanitize=all -Wl,--stack,16777216 gridlock.cpp -o Gridlock02.exe %LIBS%
 if errorlevel 1 exit /b 1
 :done
 echo Build finished: %~dp0Gridlock02.exe

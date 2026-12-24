@@ -5,6 +5,7 @@ static double now() {
   return std::chrono::duration<double>(C::now().time_since_epoch()).count();
 }
 static bool validWgl(PROC p){return p&&p!=(PROC)1&&p!=(PROC)2&&p!=(PROC)3&&p!=(PROC)-1;}
+#include "gridlock_hdr.hpp"
 #ifdef GRIDLOCK_DEV
 #include "gridlock_dev.hpp"
 #endif
@@ -12,7 +13,8 @@ struct Window {
   bool hidden=false;
   HWND win=nullptr; HDC dc=nullptr; HGLRC ctx=nullptr;
   ULONG_PTR gdToken=0;
-  Held held; Pacer pace;
+  Held held; Pacer pace; HdrScreen hdr;
+  PFNWGLSWAPINTERVALEXTPROC swapEvery=nullptr; int syncIs=1; double counted=0; int frames=0;
   bool quit=false,ready=false,grabbed=false,menus=true,full=false,focus=false,cleaned=false;
   int pw=1280,ph=720;float scale=1; double touched=0;
   WINDOWPLACEMENT previous{sizeof(WINDOWPLACEMENT)};
@@ -59,7 +61,7 @@ struct Window {
       SetWindowLongPtrW(win,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);
       SetWindowPlacement(win,&previous);SetWindowPos(win,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER);
     }
-    full=!full;
+    full=!full;gfx.v[Gfx::FULL]=full;
   }
   LRESULT event(HWND h,UINT msg,WPARAM w,LPARAM l){
     switch(msg){
@@ -104,11 +106,13 @@ struct Window {
   void pump(){MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT)quit=true;TranslateMessage(&m);DispatchMessageW(&m);}}
   void place(){
     RECT r{};GetClientRect(win,&r);pw=std::max(1L,r.right);ph=std::max(1L,r.bottom);
-    scale=std::min(1.f,1700.f/pw);
+    R.fixed_=gfx.part()>0;scale=R.fixed_?gfx.part():std::min(1.f,1700.f/pw);
+    if(R.fixed_){R.scale=1;const double most=70e6/gfx.samples();if((double)pw*ph*scale*scale>most)scale=(float)sqrt(most/((double)pw*ph));}  // what fits into the memory of a graphics card
     DEVMODEW mode{};mode.dmSize=sizeof(mode);
     MONITORINFOEXW mon{};mon.cbSize=sizeof(mon);double hz=60;
     if(GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mon)&&EnumDisplaySettingsW(mon.szDevice,ENUM_CURRENT_SETTINGS,&mode))hz=mode.dmDisplayFrequency;
     pace.screen(hz);R.budget=(float)std::min(13.5,1000/pace.hz*(pace.hz>90?1.62:.82));
+    if(gfx.limit()>0)R.budget=std::max(R.budget,800.f/gfx.limit());  // with time to spare the graphics card slows down by itself; that is no reason for a coarser picture
   }
   void open(){
     SetProcessDPIAware();
@@ -131,28 +135,84 @@ struct Window {
     int attrs[]={WGL_CONTEXT_MAJOR_VERSION_ARB,4,WGL_CONTEXT_MINOR_VERSION_ARB,1,WGL_CONTEXT_PROFILE_MASK_ARB,WGL_CONTEXT_CORE_PROFILE_BIT_ARB,0};
     ctx=create(dc,nullptr,attrs);wglMakeCurrent(nullptr,nullptr);wglDeleteContext(base);
     if(!ctx||!wglMakeCurrent(dc,ctx)||!gridLoadGL())throw std::runtime_error("OpenGL 4.1 core initialization failed. Update your graphics driver.");
-    auto sync=(PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");if(validWgl((PROC)sync))sync(1);
+    swapEvery=(PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");if(validWgl((PROC)swapEvery))swapEvery(1);else swapEvery=nullptr;
     fprintf(stderr,"GRIDLOCK '02 version %s\n",GAME_VERSION);
     fprintf(stderr,"OpenGL: %s | %s\n",glGetString(GL_VERSION),glGetString(GL_RENDERER));
     RAWINPUTDEVICE mouse{1,2,0,win};RegisterRawInputDevices(&mouse,1,sizeof(mouse));
     if(!hidden){ShowWindow(win,SW_SHOW);UpdateWindow(win);}focus=GetFocus()==win;place();
   }
-  void show(){double t=now(),due=t+pace.wait(t);if(due>t){glFlush();std::this_thread::sleep_for(std::chrono::duration<double>(due-t));t=now();}SwapBuffers(dc);pace.shown(t,now());}
+  static void until(double due){  // Windows wakes a sleeper a little late: the last half millisecond is waited out awake
+    static HANDLE clock=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);  // 2: high resolution
+    const double left=due-now()-.0006;
+    if(left>0){LARGE_INTEGER q;q.QuadPart=-(LONGLONG)(left*1e7);if(clock&&SetWaitableTimer(clock,&q,0,nullptr,nullptr,FALSE))WaitForSingleObject(clock,200);else std::this_thread::sleep_for(std::chrono::duration<double>(left));}
+    while(now()<due)YieldProcessor();
+  }
+  void show(){
+    double t=now(),due=t+pace.wait(t);if(due>t){glFlush();until(due);t=now();}
+    if(!gfx.deep)SwapBuffers(dc);else if(!hdr.show(gfx.white,pace.sync)){gfx.deep=false;R.hdrK=0;}
+    pace.shown(t,now());
+    frames++;if(const double s=now()-counted;s>.4){gfx.fps=(float)(frames/s);frames=0;counted=now();}
+  }
+  // What the graphics settings ask of the window. Before every picture.
+  void tune(){
+    if(!hidden&&(gfx.v[Gfx::FULL]>0)!=full){toggleFull();place();}
+    pace.sync=gfx.on(Gfx::SYNC);pace.cap=gfx.limit();
+    if(syncIs!=pace.sync){syncIs=pace.sync;if(swapEvery)swapEvery(syncIs);}
+    const bool want=gfx.on(Gfx::HDR);
+    if(want||(isMenu()&&front.page==Front::GRAPHICS))hdr.look(win);
+    const HdrScreen::Screen &s=hdr.screen;
+    bool ready_=s.on;
+#ifdef GRIDLOCK_DEV
+    ready_=ready_||getenv("GRIDLOCK_HDR");  // tries the way out on a screen without HDR
+#endif
+    if(want&&ready_)gfx.deep=hdr.open(win,pw,ph);
+    else{if(hdr.pane)hdr.close();gfx.deep=false;}
+    gfx.peak=gfx.nits(Gfx::PEAK,s.peak>=200?s.peak:400);gfx.white=gfx.nits(Gfx::WHITE,clampf(s.white,80,480));
+    R.hdrK=gfx.deep?std::max(1.1f,gfx.peak/gfx.white):0;
+    gfx.hdrNote=hdr.broken?std::string("HDR does not work here: ")+hdr.why:gfx.deep?fmt("On. White is %.0f nits, lamps and the sun go up to %.0f.",gfx.white,gfx.peak)
+      :s.on?"This screen is ready for HDR: the sun, lamps and glints get brighter than white."
+      :s.can?"First turn on HDR for this screen in Windows: press WINDOWS + ALT + B.":"Windows says that this screen cannot show HDR.";
+  }
   void picture(){
-    double t=now();float dt=pace.step(t);place();
+    double t=now();float dt=pace.step(t);place();tune();
     game.padActive=focus;
     gridradio::setVolume(focus && game.mode==Game::PLAY && hero.riding() && snd.music ? .40f : 0.f); gridradio::tick();
-    game.frame(dt,0,pw,ph,scale*R.scale);
+    game.frame(dt,gfx.deep?hdr.canvas.fb:0,pw,ph,scale*R.scale);
     if(gridPad.wantFullscreen){gridPad.wantFullscreen=false;toggleFull();}
     pace.cost(std::max((float)(now()-t)*1000,R.gpuMs));show();
   }
   void loading(float k){pump();place();glBindFramebuffer(GL_FRAMEBUFFER,0);front.loading(k,0,pw,ph);SwapBuffers(dc);if(quit)throw std::runtime_error("Startup cancelled");}
   void leave(){
     if(cleaned)return;cleaned=true;grab(false);saves.quit();gridradio::shutdown();snd.stop();W.shut();
-    if(ctx){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(ctx);ctx=nullptr;}
+    if(ctx){hdr.close();wglMakeCurrent(nullptr,nullptr);wglDeleteContext(ctx);ctx=nullptr;}
     if(dc&&win)ReleaseDC(win,dc);if(win)DestroyWindow(win);
     if(gdToken)gd::GdiplusShutdown(gdToken);
   }
+#ifdef GRIDLOCK_DEV
+  // Goes through what the graphics settings do to the window and tells what came of it. see: with the window on the screen.
+  void trial(bool see){
+    hidden=!see;open();saves.open(Saves::folder());game.init();game.in=Input();held.none(game.in);ready=true;game.mode=Game::PLAY;front.leave();
+    auto go=[&](const char*name,double secs,std::initializer_list<std::pair<int,int>> set){
+      for(auto&q:set)gfx.v[q.first]=q.second;
+      double t0=now(),t1=t0+.8,last=0,worst=0;int n=0;std::vector<double> d;while(now()<t1){pump();picture();}last=now();t0=last;
+      while(now()<t0+secs){pump();picture();const double t=now();d.push_back(t-last);worst=std::max(worst,t-last);last=t;n++;}
+      std::sort(d.begin(),d.end());
+      fprintf(stderr,"%-26s %6.1f a second, middle %5.2f ms, 99th %5.2f, worst %5.2f | %dx%d in %dx%d, %d samples, beat %d%s%s, cpu/gpu worst of now %.2f, HDR %d %s\n",name,n/(now()-t0),d[d.size()/2]*1000,d[d.size()*99/100]*1000,worst*1000,R.W,R.H,pw,ph,R.msN,pace.each,pace.loose?" loose":"",full?" full screen":"",R.gpuMs,gfx.deep,gfx.on(Gfx::HDR)?gfx.hdrNote.c_str():"");
+      if(GLenum e=glGetError())fprintf(stderr,"GL error 0x%x\n",e);
+    };
+    if(see){
+      go("on the screen",3,{});go("full screen",2,{{Gfx::FULL,1}});go("full screen, HDR",2,{{Gfx::HDR,1}});go("window, HDR",1,{{Gfx::FULL,0}});go("window",1,{{Gfx::HDR,0}});
+      cleaned=true;hdr.close();W.shut();fflush(stderr);_exit(0);
+    }
+    go("as it is",4,{});go("limit 30",2,{{Gfx::LIMIT,1}});go("limit 60",2,{{Gfx::LIMIT,2}});go("limit 144",2,{{Gfx::LIMIT,6}});go("no limit",2,{{Gfx::LIMIT,9}});
+    go("no limit, no v-sync",2,{{Gfx::SYNC,0}});go("limit 90, no v-sync",2,{{Gfx::LIMIT,4}});go("automatic, no v-sync",2,{{Gfx::LIMIT,0}});
+    go("200%, 8 samples",2,{{Gfx::SYNC,1},{Gfx::SCALE,8},{Gfx::MSAA,3}});go("50%, 1 sample",2,{{Gfx::SCALE,1},{Gfx::MSAA,0}});
+    go("full screen",3,{{Gfx::SCALE,0},{Gfx::MSAA,2},{Gfx::FULL,1}});go("full screen, 100%",3,{{Gfx::SCALE,5}});
+    go("full screen, HDR",3,{{Gfx::HDR,1}});go("HDR, no v-sync, no limit",2,{{Gfx::SYNC,0},{Gfx::LIMIT,9}});go("window again, HDR",2,{{Gfx::SYNC,1},{Gfx::LIMIT,0},{Gfx::FULL,0}});
+    go("HDR and FXAA",1,{{Gfx::FXAA,1},{Gfx::SHARP,2}});go("HDR off",2,{{Gfx::HDR,0}});go("reset",2,{{Gfx::FXAA,0},{Gfx::SHARP,0},{Gfx::SCALE,0}});
+    cleaned=true;hdr.close();W.shut();fflush(stderr);_exit(0);
+  }
+#endif
   void run(bool smoke=false){
     open();saves.open(Saves::folder());
     game.init([this](float k){loading(k);});
@@ -172,6 +232,7 @@ struct Window {
 int main(int argc,char**argv){
   Window w;
 #ifdef GRIDLOCK_DEV
+  if(argc>1&&std::string(argv[1]).compare(0,7,"--trial")==0){try{w.trial(std::string(argv[1])=="--trial-seen");}catch(const std::exception&e){fprintf(stderr,"%s\n",e.what());_exit(1);}}
   if(argc>3&&std::string(argv[1])=="--script"){
     try{
       w.hidden=true;w.open();game.init();

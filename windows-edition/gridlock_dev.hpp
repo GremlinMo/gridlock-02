@@ -437,6 +437,93 @@ struct Dev {
       else if (cmd == "board") {
         sk8.respawn(hero.p, hero.yaw);
         hero.mode = PM_BOARD;
+      } else if (cmd == "bench") {  // bench n: n pictures with a clock on every pass, then n more as fast as they come
+        const int m = std::max(1, (int)v[0]);
+        passClock.rows.clear();
+        passClock.on = true;
+        for (int i = 0; i < m; i++) passClock.begin(), frame(), passClock.end();
+        passClock.on = false;
+        double c = 0, g = 0;
+        for (auto &q : passClock.rows) c += q.cpu, g += q.gpu;
+        for (auto &q : passClock.rows)
+          if (q.cpu > c * .004 || q.gpu > g * .004) fprintf(stderr, "  %-18s cpu %6.3f  gpu %6.3f ms\n", q.name.c_str(), q.cpu * 1000 / m, q.gpu * 1000 / m);
+        glFinish();
+        std::vector<double> each;
+        const double t1 = now();
+        for (int i = 0; i < m; i++) {
+          const double a_ = now();
+          frame();
+          glFlush();
+          each.push_back(now() - a_);
+        }
+        glFinish();
+        const double all = now() - t1;
+        std::sort(each.begin(), each.end());
+        fprintf(stderr, "bench %dx%d of %dx%d: cpu %.2f gpu %.2f ms, %.0f pictures a second, slowest of a hundred %.2f ms, %d vehicles %d people\n", R.W, R.H, pw, ph, c * 1000 / m, g * 1000 / m, m / all,
+                each[(size_t)(m * .99)] * 1000, (int)std::count_if(std::begin(cars.v), std::end(cars.v), [](const auto &q) { return q.on; }), (int)std::count_if(std::begin(life.npc), std::end(life.npc), [](const auto &q) { return q.on; }));
+      } else if (cmd == "gfx") {  // gfx i v: setting i of struct Gfx; -1: a quality level; -2: how much brighter than white the picture may be
+        if (v[0] < -1)
+          R.hdrK = v[1];
+        else if (v[0] < 0)
+          gfx.preset((int)v[1]);
+        else
+          gfx.v[std::min((int)Gfx::N - 1, (int)v[0])] = (int)v[1];
+      } else if (cmd == "row") {  // row n: the graphics page with row n chosen
+        if (front.page != Front::GRAPHICS) front.go(Front::GRAPHICS);
+        front.opt = (int)v[0];
+        front.topRow = std::max(0, front.opt - 4);
+        front.hdrAsk = n > 1 ? v[1] : 0;
+      } else if (cmd == "hdr") {  // hdr k: the picture through the way out for HDR, k times white at most, and what arrives there
+        static HdrScreen T;
+        const HWND win = WindowFromDC(wglGetCurrentDC());
+        T.looked = -9;
+        T.look(win);
+        fprintf(stderr, "screen: HDR possible %d on %d peak %.0f white %.0f\n", T.screen.can, T.screen.on, T.screen.peak, T.screen.white);
+        const GLuint was = fb;
+        float times = 5;
+        sscanf(rest, "%*s %f", &times);
+        R.hdrK = times;
+        const bool good = T.open(win, pw, ph);
+        if (good) {
+          for (int i = 0; i < 4; i++) {
+            fb = T.canvas.fb;
+            frame();
+            if (!T.show(200, i & 1)) break;
+          }
+          D3D11_TEXTURE2D_DESC d{};
+          T.tex->GetDesc(&d);
+          d.Usage = D3D11_USAGE_STAGING, d.BindFlags = 0, d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+          ID3D11Texture2D *s = nullptr;
+          D3D11_MAPPED_SUBRESOURCE q{};
+          if (T.dev && T.dev->CreateTexture2D(&d, nullptr, &s) == S_OK) {
+            T.cx->CopyResource(s, T.tex);
+            T.cx->Map(s, 0, D3D11_MAP_READ, 0, &q);
+            std::vector<uint8_t> px((size_t)pw * ph * 3), hot = px;
+            double sum = 0, over = 0, most = 0;
+            for (int y = 0; y < ph; y++)
+              for (int x = 0; x < pw; x++)
+                for (int c = 0; c < 3; c++) {
+                  const uint16_t b = ((const uint16_t *)((const char *)q.pData + (size_t)y * q.RowPitch))[x * 4 + c];
+                  const double l = (b >> 15 ? -1 : 1) * ((b >> 10 & 31) ? ldexp(1024 + (b & 1023), (b >> 10 & 31) - 25) : ldexp(b & 1023, -24)) * 80;  // nits
+                  sum += l, over += l > 201, most = std::max(most, l);
+                  px[((size_t)y * pw + x) * 3 + c] = (uint8_t)(255 * pow(std::max(0., std::min(1., l / 200)), 1 / 2.2) + .5);
+                  hot[((size_t)y * pw + x) * 3 + c] = (uint8_t)std::max(0., std::min(255., (l - 200) / (times * 200 - 200) * 255));
+                }
+            T.cx->Unmap(s, 0);
+            s->Release();
+            fprintf(stderr, "HDR picture: mean %.1f nits, brightest %.0f, %.2f %% above white\n", sum / (pw * ph * 3.), most, over * 100 / (pw * ph * 3.));
+            for (auto *p : {&px, &hot}) {
+              FILE *o = fopen((out + "/" + a + (p == &px ? "_hdr.ppm" : "_over.ppm")).c_str(), "wb");
+              fprintf(o, "P6 %d %d 255\n", pw, ph);
+              fwrite(p->data(), 1, p->size(), o);
+              fclose(o);
+            }
+          }
+          T.close();
+        } else
+          fprintf(stderr, "HDR failed: %s\n", T.why);
+        fb = was;
+        R.hdrK = 0;
       } else if (cmd == "say")
         fprintf(stderr, "t %.1f mode %d p %.2f %.2f %.2f yaw %.2f v %.2f hp %.2f cash %ld heat %.2f weapon %d veh %d hour %.2f frame ms %.2f gpu %.2f\n", gTime,
                 (int)hero.mode, hero.p.x, hero.p.y, hero.p.z, hero.yaw, len(hero.v), hero.hp, hero.cash, hero.heat, hero.weapon, hero.veh, gEnv.hour,

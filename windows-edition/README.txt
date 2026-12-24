@@ -4,7 +4,7 @@ Native 64-bit C++ game: a procedural Midtown Manhattan, bridge and NJ, with
 cars, motorcycles, BMX, skateboarding, missions, police, shops, weather, a
 phone, ball courts, fishing and a synthesized soundtrack. No browser engine.
 
-Version 1.01. What each patch changed: see PATCH_NOTES.md.
+Version 1.02. What each patch changed: see PATCH_NOTES.md.
 What the big updates added, and what is not tested: see UPDATES.md.
 
 START
@@ -153,7 +153,15 @@ Full screen                F11 / Alt+Enter        View + Menu
 
 OPTIONS: time of day, and weather (as it comes, sunny, rain, fog,
 thunderstorm, snow), music, camera shake, inverted look, mouse speed, street
-voices, aiming help (lock on, a little, none), motion blur and lens flare.
+voices, aiming help (lock on, a little, none).
+
+OPTIONS > ADVANCED GRAPHICS: overall quality (low, medium, high, ultra),
+resolution, anti-aliasing (MSAA, FXAA), HDR, V-sync, frame rate limit and
+display, brightness, sharpness, shadows, reflections, ambient occlusion,
+bounced light, light beams, distant detail, texture filtering, glow, motion
+blur, lens effects, depth blur and film grain. High is the standard. If the
+game runs slowly, choose LOW. HDR needs an HDR screen with HDR turned on in
+Windows (Windows + Alt + B).
 
 GAME FILES
 ----------
